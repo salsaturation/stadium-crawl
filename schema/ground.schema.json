@@ -1,0 +1,635 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/salsaturation/stadium-crawl/schema/ground.schema.json",
+  "title": "Squadvoy ground guide export",
+  "description": "One approved away-day guide for one ground. File name: data/grounds/<wikidata_venue>.json. Only approved facts appear; an unknown field is left out, never empty.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "wikidata_venue",
+    "venue_name",
+    "exported_at",
+    "guide",
+    "pubs"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "wikidata_venue": {
+      "type": "string",
+      "pattern": "^Q[0-9]+$"
+    },
+    "venue_name": {
+      "type": "string"
+    },
+    "exported_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "guide": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "home_end": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "away_section": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "away_entrance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "away_meeting_point": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "away_meeting_lat": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "away_meeting_lng": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "away_transport": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "holdback_minutes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 240
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "ticket_format": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "bag_policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "id_policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "cashless": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "alcohol_sold": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "enum": [
+                "yes",
+                "no",
+                "low_alcohol"
+              ]
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "alcohol_in_view": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        },
+        "notes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "sources",
+            "checked_on",
+            "approved_by"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/source"
+              }
+            },
+            "checked_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "approved_by": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "pubs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "stance",
+          "sources",
+          "checked_on",
+          "approved_by"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "stance": {
+            "enum": [
+              "home",
+              "away",
+              "neutral",
+              "avoid"
+            ]
+          },
+          "address": {
+            "type": "string"
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lng": {
+            "type": "number"
+          },
+          "walk_minutes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "osm_id": {
+            "type": "string",
+            "pattern": "^(node|way|relation)/[0-9]+$"
+          },
+          "sources": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/source"
+            }
+          },
+          "checked_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "approved_by": {
+            "type": "string"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "stance": {
+                  "const": "avoid"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "note"
+              ],
+              "properties": {
+                "sources": {
+                  "minItems": 2
+                }
+              }
+            },
+            "description": "An avoid pub needs a note saying why and two independent sources (or one manual source from a reviewer who knows it)."
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "kind",
+        "quote",
+        "fetched"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "kind": {
+          "enum": [
+            "official_club",
+            "police_or_city",
+            "uefa",
+            "supporters_body",
+            "fan_blog",
+            "reddit",
+            "openstreetmap",
+            "manual"
+          ]
+        },
+        "quote": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "The exact sentence that supports the fact, as it appears on the page. Empty only for kind openstreetmap or manual."
+        },
+        "published": {
+          "type": "string",
+          "format": "date"
+        },
+        "fetched": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "wikidata_venue": "Q123456",
+  "venue_name": "Example Arena",
+  "exported_at": "2026-12-10T18:00:00Z",
+  "guide": {
+    "away_section": {
+      "value": "South stand, blocks S1 to S4",
+      "sources": [
+        {
+          "url": "https://club.example/away-fans",
+          "kind": "official_club",
+          "quote": "Visiting supporters are housed in blocks S1 to S4 of the South Stand.",
+          "published": "2026-08-01",
+          "fetched": "2026-12-09"
+        }
+      ],
+      "checked_on": "2026-12-10",
+      "approved_by": "thomas"
+    },
+    "holdback_minutes": {
+      "value": 30,
+      "sources": [
+        {
+          "url": "https://police.example/matchday",
+          "kind": "police_or_city",
+          "quote": "Away supporters may be held for up to 30 minutes after the final whistle.",
+          "fetched": "2026-12-09"
+        }
+      ],
+      "checked_on": "2026-12-10",
+      "approved_by": "thomas"
+    }
+  },
+  "pubs": [
+    {
+      "name": "The Railway Tavern",
+      "stance": "away",
+      "lat": 51.555,
+      "lng": -0.108,
+      "walk_minutes": 10,
+      "note": "Away fans only from two hours before kick-off",
+      "osm_id": "node/123456789",
+      "sources": [
+        {
+          "url": "https://supporters.example/away-guide",
+          "kind": "supporters_body",
+          "quote": "The Railway Tavern is the designated away pub and opens to visiting fans two hours before kick-off.",
+          "fetched": "2026-12-09"
+        }
+      ],
+      "checked_on": "2026-12-10",
+      "approved_by": "thomas"
+    }
+  ]
+}
