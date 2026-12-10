@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS queries (
   field TEXT,
   text TEXT NOT NULL,
   run_at TEXT NOT NULL,
-  result_count INTEGER NOT NULL DEFAULT 0
+  result_count INTEGER NOT NULL DEFAULT 0,
+  run_id INTEGER
 );
 CREATE TABLE IF NOT EXISTS documents (
   id INTEGER PRIMARY KEY,
@@ -33,7 +34,12 @@ CREATE TABLE IF NOT EXISTS documents (
   hash TEXT,
   language TEXT,
   http_status INTEGER,
-  published TEXT
+  published TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  source_query TEXT,
+  error TEXT,
+  extracted_hash TEXT,
+  checked_at TEXT
 );
 CREATE TABLE IF NOT EXISTS claims (
   id INTEGER PRIMARY KEY,
@@ -82,11 +88,25 @@ CREATE TABLE IF NOT EXISTS settings (
 
 export type Db = Database.Database;
 
+function ensureColumn(db: Db, table: string, column: string, ddl: string): void {
+  const cols = db.pragma(`table_info(${table})`) as { name: string }[];
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+  }
+}
+
 export function openDb(dbPath: string = DB_PATH): Db {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new Database(dbPath);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
+  // Migrations for databases created before the fetch pipeline existed.
+  ensureColumn(db, 'documents', 'status', "status TEXT NOT NULL DEFAULT 'pending'");
+  ensureColumn(db, 'documents', 'source_query', 'source_query TEXT');
+  ensureColumn(db, 'documents', 'error', 'error TEXT');
+  ensureColumn(db, 'documents', 'extracted_hash', 'extracted_hash TEXT');
+  ensureColumn(db, 'documents', 'checked_at', 'checked_at TEXT');
+  ensureColumn(db, 'queries', 'run_id', 'run_id INTEGER');
   return db;
 }

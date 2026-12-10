@@ -15,6 +15,9 @@ import { fieldState, pubsState, claimStatus, type ReviewedClaim } from './reconc
 import { GUIDE_FIELDS, PUB_STANCES, validateFieldValue, type GuideField, type CellState } from './fields';
 import { loadTargets, importCsvFacts } from './csv';
 import { exportGrounds, GROUNDS_DIR } from './export';
+import { kick, pauseRun, resumeRun } from './runner';
+import { classifySource, isBlockedUrl } from './classify';
+import { normaliseUrl, toCtx } from './discover';
 
 function parseGround(g: GroundRow) {
   return {
@@ -150,7 +153,29 @@ export function createApi(db: Db): Router {
       entry.claims.push(claimJson(c));
       pubGroups.set(key, entry);
     }
-    res.json({ ground: parseGround(g), fields, pubs: [...pubGroups.values()] });
+    const documents = db
+      .prepare(
+        'SELECT id, url, status, http_status, source_query, fetched_at, error FROM documents WHERE ground_id = ? ORDER BY id DESC LIMIT 200',
+      )
+      .all(req.params.q);
+    res.json({ ground: parseGround(g), fields, pubs: [...pubGroups.values()], documents });
+  });
+
+  api.post('/grounds/:q/documents', (req, res) => {
+    const g = getGround(db, req.params.q);
+    if (!g) return res.status(404).json({ error: 'unknown ground' });
+    const url = normaliseUrl(String(req.body?.url ?? ''));
+    if (!url) return res.status(400).json({ error: 'bad url' });
+    if (isBlockedUrl(url)) return res.status(400).json({ error: 'that source is blocked by the tool rules' });
+    const { tier } = classifySource(url, JSON.parse(g.teams));
+    const info = db
+      .prepare(
+        `INSERT INTO documents (url, ground_id, source_tier, status, source_query)
+         VALUES (?, ?, ?, 'pending', 'manual') ON CONFLICT(url) DO NOTHING`,
+      )
+      .run(url, req.params.q, tier);
+    if (info.changes === 0) return res.json({ id: null, note: 'already known' });
+    res.json({ id: info.lastInsertRowid });
   });
 
   api.post('/claims', (req, res) => {
@@ -265,13 +290,25 @@ export function createApi(db: Db): Router {
   });
 
   api.post('/runs', (req, res) => {
-    // Queue a research run for the selected scope. The fetch/extract pipeline
-    // lands in later build steps; the queued row records intent and scope.
+    // Queue a research run for the selected scope and kick the executor.
+    // discover chains into fetch and extract for the same scope.
     const scope = { grounds: req.body?.grounds ?? [], fields: req.body?.fields ?? [] };
     const info = db
       .prepare('INSERT INTO runs (scope, step, status) VALUES (?, ?, \'queued\')')
       .run(JSON.stringify(scope), 'discover');
-    res.json({ id: info.lastInsertRowid });
+    const id = Number(info.lastInsertRowid);
+    kick(db, id);
+    res.json({ id });
+  });
+
+  api.post('/runs/:id/pause', (req, res) => {
+    pauseRun(db, Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  api.post('/runs/:id/resume', (req, res) => {
+    resumeRun(db, Number(req.params.id));
+    res.json({ ok: true });
   });
 
   api.get('/settings/:key', (req, res) => {

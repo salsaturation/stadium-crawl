@@ -1,0 +1,335 @@
+import Anthropic from '@anthropic-ai/sdk';
+import type { Db } from './db';
+import type { DocumentRow } from './fetcher';
+import type { GroundCtx } from './discover';
+import { classifySource } from './classify';
+import { verifyQuote } from './quotes';
+import { GUIDE_FIELDS, PUB_STANCES, validateFieldValue, type GuideField } from './fields';
+
+export const EXTRACTION_MODEL = process.env.ANTHROPIC_MODEL ?? 'claude-opus-5-5';
+const BATCH_POLL_MS = 15000;
+const BATCH_TIMEOUT_MS = 30 * 60 * 1000;
+/** Small scopes use sync calls so single-ground tuning returns quickly. */
+export const SYNC_THRESHOLD = Number(process.env.EXTRACT_SYNC_THRESHOLD ?? 5);
+const MAX_PAGE_CHARS = 30000;
+
+// Rough per-million-token pricing for cost display (spec section 7).
+// Input/output for Opus-class models; batches are half price; cached reads
+// are a tenth of input.
+const PRICE_PER_MTOK = { input: 4, output: 20, cacheRead: 0.4 };
+const BATCH_DISCOUNT = 0.5;
+
+const EXTRACTION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['language', 'claims', 'pubs'],
+  properties: {
+    language: { type: 'string', description: 'Main page language, BCP-47 code like en or de' },
+    claims: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['field', 'value', 'quote', 'confidence'],
+        properties: {
+          field: { type: 'string', enum: [...GUIDE_FIELDS] },
+          value: { type: ['string', 'integer', 'number'] },
+          quote: { type: 'string', description: 'The exact sentence from the page text that proves this fact, verbatim' },
+          confidence: { type: 'number', minimum: 0, maximum: 1 },
+          published: { type: 'string', description: 'Page publish or update date YYYY-MM-DD if visible' },
+        },
+      },
+    },
+    pubs: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'stance', 'quote', 'confidence'],
+        properties: {
+          name: { type: 'string' },
+          stance: { type: 'string', enum: [...PUB_STANCES] },
+          quote: { type: 'string', description: 'The exact sentence from the page text supporting the stance' },
+          note: { type: 'string', description: 'Short practical note, under 100 characters' },
+          confidence: { type: 'number', minimum: 0, maximum: 1 },
+        },
+      },
+    },
+  },
+} as const;
+
+const SYSTEM_PROMPT = `You extract away-day facts for a football ground from a web page's text.
+
+Rules:
+- Report only facts that are literally on this page about this specific ground.
+- For every claim, "quote" must be the exact sentence from the page text, copied verbatim. If you cannot quote it, do not claim it.
+- Fields: ${GUIDE_FIELDS.join(', ')}. Skip any field the page does not mention. Never guess.
+- cashless, alcohol_sold, alcohol_in_view take only their enum values. holdback_minutes is a whole number. away_meeting_lat/lng are decimal degrees.
+- Pubs: name pubs or bars the page mentions in relation to this ground, with stance away (welcomes away fans), home (home fans' pub), neutral (mixed) or avoid (an away fan should not go in, e.g. home ultras' bar). Only label "avoid" when the page clearly says so.
+- Facts only, in plain short English. If the page is not about this ground, return empty lists.`;
+
+interface ExtractedClaim {
+  field: string;
+  value: string | number;
+  quote: string;
+  confidence: number;
+  published?: string;
+}
+interface ExtractedPub {
+  name: string;
+  stance: string;
+  quote: string;
+  note?: string;
+  confidence: number;
+}
+export interface ExtractionResult {
+  language: string;
+  claims: ExtractedClaim[];
+  pubs: ExtractedPub[];
+}
+
+export interface ClaimInsert {
+  inserted: number;
+  droppedUnverified: number;
+  droppedInvalid: number;
+}
+
+/**
+ * Turn a parsed extraction into claims rows. The quote check is the guard:
+ * any fact whose quote is not verbatim in the page text is dropped, never
+ * stored. Exported as a pure function for tests.
+ */
+export function extractionToClaims(parsed: ExtractionResult, pageText: string): {
+  fieldClaims: { field: GuideField; value: string; quote: string; confidence: number; published?: string }[];
+  pubClaims: { name: string; stance: string; note?: string; quote: string; confidence: number }[];
+  stats: ClaimInsert;
+} {
+  const stats: ClaimInsert = { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 };
+  const fieldClaims: ReturnType<typeof extractionToClaims>['fieldClaims'] = [];
+  const pubClaims: ReturnType<typeof extractionToClaims>['pubClaims'] = [];
+
+  for (const c of parsed.claims ?? []) {
+    const field = c.field as GuideField;
+    if (!GUIDE_FIELDS.includes(field)) {
+      stats.droppedInvalid++;
+      continue;
+    }
+    const v = validateFieldValue(field, c.value);
+    if (!v.ok) {
+      stats.droppedInvalid++;
+      continue;
+    }
+    if (!verifyQuote(c.quote ?? '', pageText)) {
+      stats.droppedUnverified++;
+      continue;
+    }
+    fieldClaims.push({ field, value: String(v.value), quote: c.quote, confidence: c.confidence, published: c.published });
+    stats.inserted++;
+  }
+
+  for (const p of parsed.pubs ?? []) {
+    if (!p.name?.trim() || !PUB_STANCES.includes(p.stance as never)) {
+      stats.droppedInvalid++;
+      continue;
+    }
+    if (!verifyQuote(p.quote ?? '', pageText)) {
+      stats.droppedUnverified++;
+      continue;
+    }
+    pubClaims.push({
+      name: p.name.trim(),
+      stance: p.stance,
+      note: p.note?.slice(0, 100),
+      quote: p.quote,
+      confidence: p.confidence,
+    });
+    stats.inserted++;
+  }
+  return { fieldClaims, pubClaims, stats };
+}
+
+let client: Anthropic | null = null;
+function anthropic(): Anthropic {
+  if (!client) {
+    const key = process.env.ANTHROPIC_API_KEY;
+    if (!key) throw new Error('ANTHROPIC_API_KEY is not set (add it to .env or run ant auth login)');
+    client = new Anthropic({ apiKey: key });
+  }
+  return client;
+}
+
+function requestParams(ground: GroundCtx, doc: DocumentRow) {
+  const user = [
+    `Ground: ${ground.venue_name} in ${ground.city ?? 'unknown city'}, home of ${ground.teams.join(', ') || 'unknown'} (${ground.wikidata_venue}).`,
+    `Page URL: ${doc.url}`,
+    '',
+    'PAGE TEXT:',
+    (doc.text ?? '').slice(0, MAX_PAGE_CHARS),
+  ].join('\n');
+  return {
+    model: EXTRACTION_MODEL,
+    max_tokens: 4096,
+    betas: ['structured-outputs-2025-11-13'],
+    system: [
+      {
+        type: 'text' as const,
+        text: SYSTEM_PROMPT,
+        cache_control: { type: 'ephemeral' as const },
+      },
+    ],
+    output_config: {
+      effort: 'low' as const,
+      format: { type: 'json_schema' as const, schema: EXTRACTION_SCHEMA },
+    },
+    messages: [{ role: 'user' as const, content: user }],
+  };
+}
+
+function textOf(message: Anthropic.Message): string {
+  return message.content
+    .filter((b): b is Anthropic.TextBlock => b.type === 'text')
+    .map((b) => b.text)
+    .join('\n');
+}
+
+function usageCost(u: Anthropic.Usage, batched: boolean): number {
+  const m = batched ? BATCH_DISCOUNT : 1;
+  return (
+    ((u.input_tokens ?? 0) * PRICE_PER_MTOK.input +
+      (u.cache_read_input_tokens ?? 0) * PRICE_PER_MTOK.cacheRead +
+      (u.output_tokens ?? 0) * PRICE_PER_MTOK.output) /
+    1e6
+  ) * m;
+}
+
+function parseExtraction(text: string): ExtractionResult | null {
+  try {
+    const data = JSON.parse(text) as ExtractionResult;
+    if (!Array.isArray(data.claims) || !Array.isArray(data.pubs)) return null;
+    return data;
+  } catch {
+    // Fall back to the first JSON object in the text.
+    const m = /\{[\s\S]*\}/.exec(text);
+    if (!m) return null;
+    try {
+      return JSON.parse(m[0]) as ExtractionResult;
+    } catch {
+      return null;
+    }
+  }
+}
+
+function storeExtraction(
+  db: Db,
+  ground: GroundCtx,
+  doc: DocumentRow,
+  parsed: ExtractionResult,
+): ClaimInsert {
+  const { fieldClaims, pubClaims, stats } = extractionToClaims(parsed, doc.text ?? '');
+  const { kind, tier } = classifySource(doc.url, ground.teams);
+  const insert = db.prepare(
+    `INSERT INTO claims (ground_id, subject, field, pub_name, value, quote, source_url, source_kind, source_tier, document_id, model_confidence, quote_verified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+  );
+  for (const c of fieldClaims) {
+    insert.run(ground.wikidata_venue, 'field', c.field, null, c.value, c.quote, doc.url, kind, tier, doc.id, c.confidence);
+  }
+  for (const p of pubClaims) {
+    insert.run(
+      ground.wikidata_venue,
+      'pub',
+      null,
+      p.name,
+      JSON.stringify({ name: p.name, stance: p.stance, ...(p.note ? { note: p.note } : {}) }),
+      p.quote,
+      doc.url,
+      kind,
+      tier,
+      doc.id,
+      p.confidence,
+    );
+  }
+  db.prepare('UPDATE documents SET extracted_hash = ?, language = COALESCE(?, language), published = COALESCE(?, published) WHERE id = ?').run(
+    doc.hash,
+    parsed.language ?? null,
+    parsed.claims?.find((c) => c.published)?.published ?? null,
+    doc.id,
+  );
+  return stats;
+}
+
+export interface ExtractOutcome {
+  stats: ClaimInsert;
+  cost: number;
+  error?: string;
+}
+
+export async function extractDocumentSync(db: Db, ground: GroundCtx, doc: DocumentRow): Promise<ExtractOutcome> {
+  try {
+    const msg = await anthropic().messages.create(requestParams(ground, doc) as never);
+    const parsed = parseExtraction(textOf(msg));
+    const cost = usageCost(msg.usage, false);
+    if (!parsed) return { stats: { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 }, cost, error: 'unparseable response' };
+    return { stats: storeExtraction(db, ground, doc, parsed), cost };
+  } catch (e) {
+    return { stats: { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 }, cost: 0, error: (e as Error).message };
+  }
+}
+
+/**
+ * Extract a batch of documents via the Message Batches API (half price).
+ * shouldStop is checked between polls; when it fires the batch is cancelled
+ * and the documents stay un-extracted for the next run.
+ */
+export async function extractBatch(
+  db: Db,
+  jobs: { ground: GroundCtx; doc: DocumentRow }[],
+  shouldStop: () => boolean,
+): Promise<{ stats: ClaimInsert; cost: number; error?: string }> {
+  const stats: ClaimInsert = { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 };
+  let cost = 0;
+  const api = anthropic();
+  const batch = await api.messages.batches.create({
+    requests: jobs.map(({ ground, doc }) => ({
+      custom_id: `doc-${doc.id}`,
+      params: requestParams(ground, doc) as never,
+    })),
+  });
+  const deadline = Date.now() + BATCH_TIMEOUT_MS;
+  let status = batch.processing_status;
+  while (status !== 'ended') {
+    if (shouldStop()) {
+      await api.messages.batches.cancel(batch.id).catch(() => {});
+      return { stats, cost, error: 'batch cancelled on pause' };
+    }
+    if (Date.now() > deadline) {
+      await api.messages.batches.cancel(batch.id).catch(() => {});
+      return { stats, cost, error: 'batch timed out' };
+    }
+    await new Promise((r) => setTimeout(r, BATCH_POLL_MS));
+    status = (await api.messages.batches.retrieve(batch.id)).processing_status;
+  }
+  const byId = new Map<string, { ground: GroundCtx; doc: DocumentRow }>(
+    jobs.map(({ ground, doc }) => [`doc-${doc.id}`, { ground, doc }]),
+  );
+  for await (const item of await api.messages.batches.results(batch.id)) {
+    const job = byId.get(item.custom_id);
+    if (!job) continue;
+    if (item.result.type === 'succeeded') {
+      const msg = item.result.message;
+      cost += usageCost(msg.usage, true);
+      const parsed = parseExtraction(textOf(msg));
+      if (!parsed) {
+        stats.droppedInvalid++;
+        continue;
+      }
+      const s = storeExtraction(db, job.ground, job.doc, parsed);
+      stats.inserted += s.inserted;
+      stats.droppedUnverified += s.droppedUnverified;
+      stats.droppedInvalid += s.droppedInvalid;
+    } else {
+      stats.droppedInvalid++;
+    }
+  }
+  return { stats, cost };
+}

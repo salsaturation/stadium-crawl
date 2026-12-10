@@ -171,6 +171,33 @@ function AddFact({ groundId, onAdded }: { groundId: string; onAdded: () => void 
   );
 }
 
+function AddUrl({ groundId, onAdded }: { groundId: string; onAdded: () => void }) {
+  const [url, setUrl] = useState('');
+  const [msg, setMsg] = useState('');
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg('');
+    try {
+      const r = await api<{ id: number | null; note?: string }>(`/grounds/${groundId}/documents`, {
+        method: 'POST',
+        body: JSON.stringify({ url }),
+      });
+      setMsg(r.note ?? 'Added to the fetch queue (runs on the next fetch step).');
+      setUrl('');
+      onAdded();
+    } catch (e2) {
+      setMsg((e2 as Error).message);
+    }
+  };
+  return (
+    <form className="inline" onSubmit={submit}>
+      <input placeholder="Paste a source URL to fetch" style={{ width: 280 }} value={url} onChange={(e) => setUrl(e.target.value)} required />
+      <button type="submit">Add URL</button>
+      {msg && <span className="muted">{msg}</span>}
+    </form>
+  );
+}
+
 export default function GroundReview({
   id,
   onBack,
@@ -309,6 +336,22 @@ export default function GroundReview({
                 ))}
               </div>
             ))}
+          </div>
+          <div className="panel">
+            <h3>Sources ({detail.documents.length})</h3>
+            {detail.documents.slice(0, 30).map((d) => (
+              <div key={d.id} className="muted" style={{ marginBottom: 4 }}>
+                <span className={`cell ${d.status === 'fetched' ? 'approved' : d.status === 'failed' || d.status === 'blocked' ? 'conflict' : 'missing'}`}>
+                  {d.status}
+                </span>{' '}
+                <a href={d.url} target="_blank" rel="noreferrer">
+                  {d.url.slice(0, 80)}
+                </a>
+                {d.error && <span className="error"> {d.error}</span>}
+                {d.source_query && <span title={d.source_query}> ?</span>}
+              </div>
+            ))}
+            <AddUrl groundId={id} onAdded={reload} />
           </div>
           <div className="panel">
             <h3>Add a fact by hand</h3>

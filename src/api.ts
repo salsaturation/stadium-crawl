@@ -43,6 +43,16 @@ export interface ClaimJson {
   pub_name?: string | null;
 }
 
+export interface DocumentInfo {
+  id: number;
+  url: string;
+  status: string;
+  http_status: number | null;
+  source_query: string | null;
+  fetched_at: string | null;
+  error: string | null;
+}
+
 export interface GroundDetail {
   ground: Omit<GridRow, 'cells' | 'pubs'>;
   fields: Record<
@@ -56,6 +66,7 @@ export interface GroundDetail {
     }
   >;
   pubs: { name: string; claims: ClaimJson[] }[];
+  documents: DocumentInfo[];
 }
 
 export interface RunRow {
