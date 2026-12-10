@@ -38,6 +38,32 @@ export class BraveSearch implements SearchProvider {
   }
 }
 
+const PARALLEL_MODE = process.env.PARALLEL_SEARCH_MODE ?? 'fast';
+
+/**
+ * Parallel Search API. $1 per 1,000 on fast/turbo and its terms allow
+ * persisting results, which this tool needs (it stores source URLs).
+ */
+export class ParallelSearch implements SearchProvider {
+  name = 'parallel';
+  constructor(private apiKey: string) {}
+  async search(query: string): Promise<SearchResult[]> {
+    const res = await fetch('https://api.parallel.ai/v1/search', {
+      method: 'POST',
+      headers: { 'x-api-key': this.apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        objective: `Find pages an away football fan would read about: ${query}`,
+        search_queries: [query],
+        mode: PARALLEL_MODE,
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) throw new Error(`Parallel search HTTP ${res.status}`);
+    const data = (await res.json()) as { results?: { url: string; title?: string }[] };
+    return (data.results ?? []).map((r) => ({ url: r.url, title: r.title ?? '' }));
+  }
+}
+
 const SEARCH_MODEL = process.env.ANTHROPIC_SEARCH_MODEL ?? 'claude-haiku-4-5';
 
 /**

@@ -4,6 +4,7 @@ import { fieldState, pubsState } from './reconcile';
 import {
   BraveSearch,
   ClaudeSearch,
+  ParallelSearch,
   buildQueries,
   groundsInScope,
   recordCandidateUrl,
@@ -218,14 +219,17 @@ export async function executeRun(db: Db, runId: number, search?: SearchProvider)
       switch (run.step) {
         case 'discover': {
           if (!search) {
-            const key = process.env.BRAVE_SEARCH_API_KEY;
-            if (key) {
-              search = new BraveSearch(key);
+            const parallel = process.env.PARALLEL_API_KEY;
+            const brave = process.env.BRAVE_SEARCH_API_KEY;
+            if (parallel) {
+              search = new ParallelSearch(parallel);
+            } else if (brave) {
+              search = new BraveSearch(brave);
             } else if (anthropicCredentials()) {
               search = new ClaudeSearch();
             } else {
               throw new Error(
-                'no search provider: set BRAVE_SEARCH_API_KEY in .env, or add Anthropic credentials to use Claude web search',
+                'no search provider: set PARALLEL_API_KEY or BRAVE_SEARCH_API_KEY in .env, or add Anthropic credentials to use Claude web search',
               );
             }
           }

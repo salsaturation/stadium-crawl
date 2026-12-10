@@ -23,7 +23,7 @@ What works today (build steps 1, 3 and 4 of `docs/spec.md`):
 
 Keys (`.env`, see `.env.example`):
 
-- `BRAVE_SEARCH_API_KEY` for the discover step.
+- `PARALLEL_API_KEY` or `BRAVE_SEARCH_API_KEY` for the discover step (Parallel is preferred: cheaper and its terms allow persisting source URLs).
 - `ANTHROPIC_API_KEY` for the extract step. Optional overrides: `ANTHROPIC_MODEL`, `EXTRACT_SYNC=1` (never use the batch API), `FETCH_DELAY_MS`, `SEARCH_DELAY_MS`, `EXTRACT_SYNC_THRESHOLD`.
 
 Not built yet: OSM pub matching and the map, Reddit via the official API, staleness refresh scheduling. See `docs/spec.md` section 9 for the build order.
