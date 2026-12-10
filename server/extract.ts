@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { anthropic } from './anthropic';
 import type { Db } from './db';
 import type { DocumentRow } from './fetcher';
 import type { GroundCtx } from './discover';
@@ -149,12 +150,8 @@ export function extractionToClaims(parsed: ExtractionResult, pageText: string): 
 }
 
 let client: Anthropic | null = null;
-function anthropic(): Anthropic {
-  if (!client) {
-    const key = process.env.ANTHROPIC_API_KEY;
-    if (!key) throw new Error('ANTHROPIC_API_KEY is not set (add it to .env or run ant auth login)');
-    client = new Anthropic({ apiKey: key });
-  }
+function api(): Anthropic {
+  if (!client) client = anthropic();
   return client;
 }
 
@@ -266,7 +263,7 @@ export interface ExtractOutcome {
 
 export async function extractDocumentSync(db: Db, ground: GroundCtx, doc: DocumentRow): Promise<ExtractOutcome> {
   try {
-    const msg = await anthropic().messages.create(requestParams(ground, doc) as never);
+    const msg = await api().messages.create(requestParams(ground, doc) as never);
     const parsed = parseExtraction(textOf(msg));
     const cost = usageCost(msg.usage, false);
     if (!parsed) return { stats: { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 }, cost, error: 'unparseable response' };
@@ -288,8 +285,8 @@ export async function extractBatch(
 ): Promise<{ stats: ClaimInsert; cost: number; error?: string }> {
   const stats: ClaimInsert = { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 };
   let cost = 0;
-  const api = anthropic();
-  const batch = await api.messages.batches.create({
+  const client = api();
+  const batch = await client.messages.batches.create({
     requests: jobs.map(({ ground, doc }) => ({
       custom_id: `doc-${doc.id}`,
       params: requestParams(ground, doc) as never,
@@ -299,20 +296,20 @@ export async function extractBatch(
   let status = batch.processing_status;
   while (status !== 'ended') {
     if (shouldStop()) {
-      await api.messages.batches.cancel(batch.id).catch(() => {});
+      await client.messages.batches.cancel(batch.id).catch(() => {});
       return { stats, cost, error: 'batch cancelled on pause' };
     }
     if (Date.now() > deadline) {
-      await api.messages.batches.cancel(batch.id).catch(() => {});
+      await client.messages.batches.cancel(batch.id).catch(() => {});
       return { stats, cost, error: 'batch timed out' };
     }
     await new Promise((r) => setTimeout(r, BATCH_POLL_MS));
-    status = (await api.messages.batches.retrieve(batch.id)).processing_status;
+    status = (await client.messages.batches.retrieve(batch.id)).processing_status;
   }
   const byId = new Map<string, { ground: GroundCtx; doc: DocumentRow }>(
     jobs.map(({ ground, doc }) => [`doc-${doc.id}`, { ground, doc }]),
   );
-  for await (const item of await api.messages.batches.results(batch.id)) {
+  for await (const item of await client.messages.batches.results(batch.id)) {
     const job = byId.get(item.custom_id);
     if (!job) continue;
     if (item.result.type === 'succeeded') {

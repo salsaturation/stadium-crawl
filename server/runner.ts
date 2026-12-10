@@ -3,6 +3,7 @@ import { claimsForGround } from './store';
 import { fieldState, pubsState } from './reconcile';
 import {
   BraveSearch,
+  ClaudeSearch,
   buildQueries,
   groundsInScope,
   recordCandidateUrl,
@@ -10,6 +11,7 @@ import {
   toCtx,
   type SearchProvider,
 } from './discover';
+import { anthropicCredentials } from './anthropic';
 import { fetchDocument, type DocumentRow } from './fetcher';
 import { extractBatch, extractDocumentSync, SYNC_THRESHOLD } from './extract';
 import { GUIDE_FIELDS, type GuideField } from './fields';
@@ -217,8 +219,15 @@ export async function executeRun(db: Db, runId: number, search?: SearchProvider)
         case 'discover': {
           if (!search) {
             const key = process.env.BRAVE_SEARCH_API_KEY;
-            if (!key) throw new Error('BRAVE_SEARCH_API_KEY is not set (add it to .env)');
-            search = new BraveSearch(key);
+            if (key) {
+              search = new BraveSearch(key);
+            } else if (anthropicCredentials()) {
+              search = new ClaudeSearch();
+            } else {
+              throw new Error(
+                'no search provider: set BRAVE_SEARCH_API_KEY in .env, or add Anthropic credentials to use Claude web search',
+              );
+            }
           }
           await runDiscover(db, run, scope, search);
           break;

@@ -38,6 +38,42 @@ export class BraveSearch implements SearchProvider {
   }
 }
 
+const SEARCH_MODEL = process.env.ANTHROPIC_SEARCH_MODEL ?? 'claude-haiku-4-5';
+
+/**
+ * Fallback provider when no search API key is configured: Claude's
+ * server-side web_search tool. Spec section 7 sanctions it; it costs more
+ * per query than a search API, so prefer Brave when a key exists.
+ */
+export class ClaudeSearch implements SearchProvider {
+  name = 'claude-web-search';
+  async search(query: string): Promise<SearchResult[]> {
+    const { anthropic } = await import('./anthropic');
+    const msg = await anthropic().messages.create({
+      model: SEARCH_MODEL,
+      max_tokens: 1024,
+      tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 1 }],
+      messages: [
+        {
+          role: 'user',
+          content: `Search the web for: ${query}\nReturn the search results only.`,
+        },
+      ],
+    } as never);
+    const out: SearchResult[] = [];
+    for (const block of msg.content) {
+      const b = block as { type: string; content?: unknown };
+      if (b.type !== 'web_search_tool_result' || !Array.isArray(b.content)) continue;
+      for (const item of b.content as { type: string; url?: string; title?: string }[]) {
+        if (item.type === 'web_search_result' && item.url) {
+          out.push({ url: item.url, title: item.title ?? '' });
+        }
+      }
+    }
+    return out;
+  }
+}
+
 interface QueryTemplate {
   /** Guide fields this query can produce, or 'pubs'. */
   fields: GuideField[] | 'pubs';
