@@ -14,7 +14,7 @@ import {
 } from './discover';
 import { anthropicCredentials } from './anthropic';
 import { fetchDocument, type DocumentRow } from './fetcher';
-import { extractBatch, extractDocumentSync, SYNC_THRESHOLD } from './extract';
+import { extractBatch, extractDocumentSync, llmBackend, SYNC_THRESHOLD } from './extract';
 import { GUIDE_FIELDS, type GuideField } from './fields';
 
 export interface RunRow {
@@ -155,7 +155,7 @@ async function runFetch(db: Db, run: RunRow, scope: Scope): Promise<void> {
 }
 
 async function runExtract(db: Db, run: RunRow, scope: Scope): Promise<void> {
-  const counts = { extracted: 0, claims: 0, dropped_unverified: 0, dropped_invalid: 0, errors: 0, total: 0 };
+  const counts: { extracted: number; claims: number; dropped_unverified: number; dropped_invalid: number; errors: number; total: number; backend?: string } = { extracted: 0, claims: 0, dropped_unverified: 0, dropped_invalid: 0, errors: 0, total: 0 };
   const docs = db
     .prepare(
       `SELECT * FROM documents
@@ -173,7 +173,10 @@ async function runExtract(db: Db, run: RunRow, scope: Scope): Promise<void> {
   });
 
   if (jobs.length === 0) return;
-  if (jobs.length <= SYNC_THRESHOLD || process.env.EXTRACT_SYNC === '1') {
+  const backend = llmBackend();
+  counts.backend = backend.name;
+  // Only the Anthropic backend has a batch API; everything else goes sync.
+  if (backend.name !== 'anthropic' || jobs.length <= SYNC_THRESHOLD || process.env.EXTRACT_SYNC === '1') {
     for (const { ground, doc } of jobs) {
       if (isPaused(db, run.id)) {
         setCounts(db, run.id, counts);

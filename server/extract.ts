@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { anthropic } from './anthropic';
+import { anthropic, anthropicCredentials } from './anthropic';
 import type { Db } from './db';
 import type { DocumentRow } from './fetcher';
 import type { GroundCtx } from './discover';
@@ -155,14 +155,17 @@ function api(): Anthropic {
   return client;
 }
 
-function requestParams(ground: GroundCtx, doc: DocumentRow) {
-  const user = [
+function userContent(ground: GroundCtx, doc: DocumentRow): string {
+  return [
     `Ground: ${ground.venue_name} in ${ground.city ?? 'unknown city'}, home of ${ground.teams.join(', ') || 'unknown'} (${ground.wikidata_venue}).`,
     `Page URL: ${doc.url}`,
     '',
     'PAGE TEXT:',
     (doc.text ?? '').slice(0, MAX_PAGE_CHARS),
   ].join('\n');
+}
+
+function requestParams(ground: GroundCtx, doc: DocumentRow) {
   return {
     model: EXTRACTION_MODEL,
     max_tokens: 4096,
@@ -178,7 +181,7 @@ function requestParams(ground: GroundCtx, doc: DocumentRow) {
       effort: 'low' as const,
       format: { type: 'json_schema' as const, schema: EXTRACTION_SCHEMA },
     },
-    messages: [{ role: 'user' as const, content: user }],
+    messages: [{ role: 'user' as const, content: userContent(ground, doc) }],
   };
 }
 
@@ -261,15 +264,95 @@ export interface ExtractOutcome {
   error?: string;
 }
 
-export async function extractDocumentSync(db: Db, ground: GroundCtx, doc: DocumentRow): Promise<ExtractOutcome> {
-  try {
+interface LlmCallResult {
+  parsed: ExtractionResult | null;
+  cost: number;
+  error?: string;
+}
+
+export interface LlmBackend {
+  name: string;
+  call(ground: GroundCtx, doc: DocumentRow): Promise<LlmCallResult>;
+}
+
+const anthropicBackend: LlmBackend = {
+  name: 'anthropic',
+  async call(ground, doc) {
     const msg = await api().messages.create(requestParams(ground, doc) as never);
-    const parsed = parseExtraction(textOf(msg));
-    const cost = usageCost(msg.usage, false);
-    if (!parsed) return { stats: { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 }, cost, error: 'unparseable response' };
-    return { stats: storeExtraction(db, ground, doc, parsed), cost };
+    return { parsed: parseExtraction(textOf(msg)), cost: usageCost(msg.usage, false) };
+  },
+};
+
+const GEMINI_MODEL = process.env.GEMINI_MODEL ?? 'gemini-2.5-flash';
+
+/** Gemini's responseSchema accepts only a subset of JSON Schema keys. */
+function geminiSchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(geminiSchema);
+  if (node && typeof node === 'object') {
+    const ALLOWED = new Set(['type', 'format', 'description', 'nullable', 'enum', 'required', 'properties', 'items']);
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      if (ALLOWED.has(k)) out[k] = geminiSchema(v);
+    }
+    return out;
+  }
+  return node;
+}
+
+const geminiBackend: LlmBackend = {
+  name: 'gemini',
+  async call(ground, doc) {
+    const key = process.env.GEMINI_API_KEY;
+    if (!key) return { parsed: null, cost: 0, error: 'GEMINI_API_KEY is not set' };
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: [{ role: 'user', parts: [{ text: userContent(ground, doc) }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            responseSchema: geminiSchema(EXTRACTION_SCHEMA),
+          },
+        }),
+        signal: AbortSignal.timeout(120000),
+      },
+    );
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      return { parsed: null, cost: 0, error: `Gemini HTTP ${res.status} ${body.slice(0, 200)}` };
+    }
+    const data = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    };
+    const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+    if (!text) return { parsed: null, cost: 0, error: 'empty Gemini response' };
+    return { parsed: parseExtraction(text), cost: 0 };
+  },
+};
+
+export function llmBackend(): LlmBackend {
+  const want = process.env.EXTRACT_PROVIDER;
+  if (want === 'gemini') return geminiBackend;
+  if (want === 'anthropic') return anthropicBackend;
+  // Default: anthropic when it has credentials, otherwise gemini if a key exists.
+  if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || anthropicCredentials()) {
+    return anthropicBackend;
+  }
+  return process.env.GEMINI_API_KEY ? geminiBackend : anthropicBackend;
+}
+
+export async function extractDocumentSync(db: Db, ground: GroundCtx, doc: DocumentRow): Promise<ExtractOutcome> {
+  const empty = { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 };
+  try {
+    const r = await llmBackend().call(ground, doc);
+    if (r.error) return { stats: empty, cost: r.cost, error: r.error };
+    if (!r.parsed) return { stats: empty, cost: r.cost, error: 'unparseable response' };
+    return { stats: storeExtraction(db, ground, doc, r.parsed), cost: r.cost };
   } catch (e) {
-    return { stats: { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 }, cost: 0, error: (e as Error).message };
+    return { stats: empty, cost: 0, error: (e as Error).message };
   }
 }
 
