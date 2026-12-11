@@ -1,3 +1,4 @@
+import './env'; // loads .env; must stay first so module-scope env reads see it
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -5,14 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { openDb } from './db';
 import { createApi } from './api';
 import { loadTargets } from './csv';
-import { loadEnv } from './env';
 import { resumePending } from './runner';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PORT = Number(process.env.PORT ?? 5173);
 
 async function main() {
-  loadEnv();
   const db = openDb();
   // First run convenience: seed the targets table from the CSV if empty.
   const count = (db.prepare('SELECT COUNT(*) AS n FROM grounds').get() as { n: number }).n;

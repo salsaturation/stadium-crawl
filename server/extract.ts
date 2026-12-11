@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { anthropic, anthropicCredentials } from './anthropic';
+import { anthropic, anthropicAuthFailed, anthropicCredentials } from './anthropic';
 import type { Db } from './db';
 import type { DocumentRow } from './fetcher';
 import type { GroundCtx } from './discover';
@@ -8,6 +8,8 @@ import { verifyQuote } from './quotes';
 import { GUIDE_FIELDS, PUB_STANCES, validateFieldValue, type GuideField } from './fields';
 
 export const EXTRACTION_MODEL = process.env.ANTHROPIC_MODEL ?? 'claude-opus-5-5';
+// Only the opus line supports output_config.effort today.
+const EFFORT = EXTRACTION_MODEL.includes('opus') ? ('low' as const) : undefined;
 const BATCH_POLL_MS = 15000;
 const BATCH_TIMEOUT_MS = 30 * 60 * 1000;
 /** Small scopes use sync calls so single-ground tuning returns quickly. */
@@ -36,7 +38,7 @@ const EXTRACTION_SCHEMA = {
           field: { type: 'string', enum: [...GUIDE_FIELDS] },
           value: { type: ['string', 'integer', 'number'] },
           quote: { type: 'string', description: 'The exact sentence from the page text that proves this fact, verbatim' },
-          confidence: { type: 'number', minimum: 0, maximum: 1 },
+          confidence: { type: 'number', description: '0 to 1' },
           published: { type: 'string', description: 'Page publish or update date YYYY-MM-DD if visible' },
         },
       },
@@ -52,7 +54,7 @@ const EXTRACTION_SCHEMA = {
           stance: { type: 'string', enum: [...PUB_STANCES] },
           quote: { type: 'string', description: 'The exact sentence from the page text supporting the stance' },
           note: { type: 'string', description: 'Short practical note, under 100 characters' },
-          confidence: { type: 'number', minimum: 0, maximum: 1 },
+          confidence: { type: 'number', description: '0 to 1' },
         },
       },
     },
@@ -149,11 +151,37 @@ export function extractionToClaims(parsed: ExtractionResult, pageText: string): 
   return { fieldClaims, pubClaims, stats };
 }
 
-let client: Anthropic | null = null;
-function api(): Anthropic {
-  if (!client) client = anthropic();
-  return client;
-}
+const anthropicBackend: LlmBackend = {
+  name: 'anthropic',
+  async call(ground, doc) {
+    const params = requestParams(ground, doc) as never;
+    // Retries cover OAuth rate limits (subscription tokens throttle hard) and
+    // a one-off credential swap when the primary auth is broke.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const msg = (await anthropic().client.beta.messages.create(
+          params,
+        )) as unknown as Anthropic.Message;
+        return { parsed: parseExtraction(textOf(msg)), cost: usageCost(msg.usage, false) };
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        if (status === 429 && attempt < 3) {
+          const retryAfter = Number(
+            (e as { headers?: { get?: (k: string) => string | null } }).headers?.get?.(
+              'retry-after',
+            ),
+          );
+          const waitMs = Math.min(Math.max(retryAfter || 0, 15), 90) * 1000;
+          await new Promise((r) => setTimeout(r, waitMs));
+          continue;
+        }
+        if (anthropicAuthFailed(e)) continue;
+        throw e;
+      }
+    }
+    throw new Error('extraction retries exhausted');
+  },
+};
 
 function userContent(ground: GroundCtx, doc: DocumentRow): string {
   return [
@@ -178,7 +206,7 @@ function requestParams(ground: GroundCtx, doc: DocumentRow) {
       },
     ],
     output_config: {
-      effort: 'low' as const,
+      ...(EFFORT ? { effort: EFFORT } : {}),
       format: { type: 'json_schema' as const, schema: EXTRACTION_SCHEMA },
     },
     messages: [{ role: 'user' as const, content: userContent(ground, doc) }],
@@ -275,14 +303,6 @@ export interface LlmBackend {
   call(ground: GroundCtx, doc: DocumentRow): Promise<LlmCallResult>;
 }
 
-const anthropicBackend: LlmBackend = {
-  name: 'anthropic',
-  async call(ground, doc) {
-    const msg = await api().messages.create(requestParams(ground, doc) as never);
-    return { parsed: parseExtraction(textOf(msg)), cost: usageCost(msg.usage, false) };
-  },
-};
-
 const GEMINI_MODEL = process.env.GEMINI_MODEL ?? 'gemini-2.5-flash';
 
 /** Gemini's responseSchema accepts only a subset of JSON Schema keys. */
@@ -368,8 +388,9 @@ export async function extractBatch(
 ): Promise<{ stats: ClaimInsert; cost: number; error?: string }> {
   const stats: ClaimInsert = { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 };
   let cost = 0;
-  const client = api();
-  const batch = await client.messages.batches.create({
+  const client = anthropic().client;
+  const batch = await client.beta.messages.batches.create({
+    betas: ['structured-outputs-2025-11-13'],
     requests: jobs.map(({ ground, doc }) => ({
       custom_id: `doc-${doc.id}`,
       params: requestParams(ground, doc) as never,
@@ -379,24 +400,24 @@ export async function extractBatch(
   let status = batch.processing_status;
   while (status !== 'ended') {
     if (shouldStop()) {
-      await client.messages.batches.cancel(batch.id).catch(() => {});
+      await client.beta.messages.batches.cancel(batch.id).catch(() => {});
       return { stats, cost, error: 'batch cancelled on pause' };
     }
     if (Date.now() > deadline) {
-      await client.messages.batches.cancel(batch.id).catch(() => {});
+      await client.beta.messages.batches.cancel(batch.id).catch(() => {});
       return { stats, cost, error: 'batch timed out' };
     }
     await new Promise((r) => setTimeout(r, BATCH_POLL_MS));
-    status = (await client.messages.batches.retrieve(batch.id)).processing_status;
+    status = (await client.beta.messages.batches.retrieve(batch.id)).processing_status;
   }
   const byId = new Map<string, { ground: GroundCtx; doc: DocumentRow }>(
     jobs.map(({ ground, doc }) => [`doc-${doc.id}`, { ground, doc }]),
   );
-  for await (const item of await client.messages.batches.results(batch.id)) {
+  for await (const item of await client.beta.messages.batches.results(batch.id)) {
     const job = byId.get(item.custom_id);
     if (!job) continue;
     if (item.result.type === 'succeeded') {
-      const msg = item.result.message;
+      const msg = item.result.message as unknown as Anthropic.Message;
       cost += usageCost(msg.usage, true);
       const parsed = parseExtraction(textOf(msg));
       if (!parsed) {

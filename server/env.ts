@@ -23,3 +23,6 @@ export function loadEnv(): void {
     process.env[key] = value;
   }
 }
+
+// Import this module first so module-scope env reads elsewhere see .env.
+loadEnv();

@@ -12,7 +12,7 @@ import {
   toCtx,
   type SearchProvider,
 } from './discover';
-import { anthropicCredentials } from './anthropic';
+import { anthropic, anthropicAuthFailed, anthropicCredentials } from './anthropic';
 import { fetchDocument, type DocumentRow } from './fetcher';
 import { extractBatch, extractDocumentSync, llmBackend, SYNC_THRESHOLD } from './extract';
 import { GUIDE_FIELDS, type GuideField } from './fields';
@@ -175,8 +175,19 @@ async function runExtract(db: Db, run: RunRow, scope: Scope): Promise<void> {
   if (jobs.length === 0) return;
   const backend = llmBackend();
   counts.backend = backend.name;
-  // Only the Anthropic backend has a batch API; everything else goes sync.
-  if (backend.name !== 'anthropic' || jobs.length <= SYNC_THRESHOLD || process.env.EXTRACT_SYNC === '1') {
+  // Only Anthropic API keys can use the batches API; OAuth logins and other
+  // backends always go sync.
+  const canBatch = () => {
+    if (backend.name !== 'anthropic' || jobs.length <= SYNC_THRESHOLD || process.env.EXTRACT_SYNC === '1') {
+      return false;
+    }
+    try {
+      return anthropic().kind === 'apiKey';
+    } catch {
+      return false;
+    }
+  };
+  const runSync = async () => {
     for (const { ground, doc } of jobs) {
       if (isPaused(db, run.id)) {
         setCounts(db, run.id, counts);
@@ -195,16 +206,29 @@ async function runExtract(db: Db, run: RunRow, scope: Scope): Promise<void> {
       }
       setCounts(db, run.id, counts);
     }
-    return;
+  };
+  try {
+    if (canBatch()) {
+      const out = await extractBatch(db, jobs, () => isPaused(db, run.id));
+      addCost(db, run.id, out.cost);
+      if (out.error) addError(db, run.id, out.error);
+      counts.extracted = jobs.length;
+      counts.claims = out.stats.inserted;
+      counts.dropped_unverified = out.stats.droppedUnverified;
+      counts.dropped_invalid = out.stats.droppedInvalid;
+      setCounts(db, run.id, counts);
+    } else {
+      await runSync();
+    }
+  } catch (e) {
+    // A broke API key with a claude login on the box: swap creds once and
+    // retry. OAuth cannot batch, so the retry always goes sync.
+    if (backend.name === 'anthropic' && anthropicAuthFailed(e)) {
+      await runSync();
+    } else {
+      throw e;
+    }
   }
-  const out = await extractBatch(db, jobs, () => isPaused(db, run.id));
-  addCost(db, run.id, out.cost);
-  if (out.error) addError(db, run.id, out.error);
-  counts.extracted = jobs.length;
-  counts.claims = out.stats.inserted;
-  counts.dropped_unverified = out.stats.droppedUnverified;
-  counts.dropped_invalid = out.stats.droppedInvalid;
-  setCounts(db, run.id, counts);
 }
 
 const inFlight = new Set<number>();
