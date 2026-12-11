@@ -46,6 +46,24 @@ export function stripHtml(html: string): string {
   return text;
 }
 
+/** Text out of a PDF (club booklets and police notices are usually PDFs). */
+export async function pdfToText(buf: Uint8Array): Promise<string> {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await getDocument({ data: buf }).promise;
+  const parts: string[] = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const tc = await page.getTextContent();
+    parts.push(tc.items.map((it) => ('str' in it ? it.str : '')).join(' '));
+    if (parts.join(' ').length >= MAX_TEXT_CHARS) break;
+  }
+  return parts
+    .join('\n')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_TEXT_CHARS);
+}
+
 /** Main-content text via Readability, with a blunt strip as fallback. */
 export function htmlToText(html: string, url: string): string {
   try {
@@ -123,7 +141,8 @@ export async function fetchDocument(
   }
 
   const type = res.headers.get('content-type') ?? '';
-  if (!/html|text\/plain/.test(type)) {
+  const isPdf = type.includes('application/pdf') || url.pathname.toLowerCase().endsWith('.pdf');
+  if (!/html|text\/plain/.test(type) && !isPdf) {
     mark({
       status: 'failed',
       http_status: res.status,
@@ -133,8 +152,18 @@ export async function fetchDocument(
     return { status: 'failed', httpStatus: res.status, error: 'non-text content' };
   }
 
-  const body = await res.text();
-  const text = type.includes('text/plain') ? body.slice(0, MAX_TEXT_CHARS) : htmlToText(body, doc.url);
+  let text = '';
+  if (isPdf) {
+    try {
+      text = await pdfToText(new Uint8Array(await res.arrayBuffer()));
+    } catch (e) {
+      mark({ status: 'failed', http_status: res.status, error: `pdf parse: ${(e as Error).message.slice(0, 200)}`, checked_at: now() });
+      return { status: 'failed', httpStatus: res.status, error: 'pdf parse failed' };
+    }
+  } else {
+    const body = await res.text();
+    text = type.includes('text/plain') ? body.slice(0, MAX_TEXT_CHARS) : htmlToText(body, doc.url);
+  }
   if (!text) {
     mark({ status: 'failed', http_status: res.status, error: 'no readable text', checked_at: now() });
     return { status: 'failed', httpStatus: res.status, error: 'no readable text' };

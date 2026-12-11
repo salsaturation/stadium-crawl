@@ -255,6 +255,20 @@ export function createApi(db: Db): Router {
     res.json({ ok: true });
   });
 
+  api.post('/grounds/:q/refetch', (req, res) => {
+    const g = getGround(db, req.params.q);
+    if (!g) return res.status(404).json({ error: 'unknown ground' });
+    const n = db
+      .prepare("UPDATE documents SET status = 'pending', error = NULL WHERE ground_id = ? AND status = 'failed'")
+      .run(req.params.q).changes;
+    const info = db
+      .prepare("INSERT INTO runs (scope, step, status) VALUES (?, 'fetch', 'queued')")
+      .run(JSON.stringify({ grounds: [req.params.q] }));
+    const runId = Number(info.lastInsertRowid);
+    kick(db, runId);
+    res.json({ reset: n, run: runId });
+  });
+
   api.post('/grounds/:q/approve-all', (req, res) => {
     const pending = claimsForGround(db, req.params.q).filter((c) => claimStatus(c) === 'pending');
     const insert = db.prepare(
