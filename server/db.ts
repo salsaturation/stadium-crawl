@@ -13,7 +13,9 @@ CREATE TABLE IF NOT EXISTS grounds (
   city TEXT,
   teams TEXT NOT NULL DEFAULT '[]',
   competitions TEXT NOT NULL DEFAULT '[]',
-  local_language TEXT
+  local_language TEXT,
+  lat REAL,
+  lng REAL
 );
 CREATE TABLE IF NOT EXISTS queries (
   id INTEGER PRIMARY KEY,
@@ -44,7 +46,7 @@ CREATE TABLE IF NOT EXISTS documents (
 CREATE TABLE IF NOT EXISTS claims (
   id INTEGER PRIMARY KEY,
   ground_id TEXT NOT NULL REFERENCES grounds(wikidata_venue),
-  subject TEXT NOT NULL CHECK (subject IN ('field','pub')),
+  subject TEXT NOT NULL CHECK (subject IN ('field','pub','attraction','shoutout')),
   field TEXT,
   pub_name TEXT,
   value TEXT NOT NULL,
@@ -108,5 +110,44 @@ export function openDb(dbPath: string = DB_PATH): Db {
   ensureColumn(db, 'documents', 'extracted_hash', 'extracted_hash TEXT');
   ensureColumn(db, 'documents', 'checked_at', 'checked_at TEXT');
   ensureColumn(db, 'queries', 'run_id', 'run_id INTEGER');
+  ensureColumn(db, 'grounds', 'lat', 'lat REAL');
+  ensureColumn(db, 'grounds', 'lng', 'lng REAL');
+  widenClaimsSubjectCheck(db);
   return db;
+}
+
+// SQLite cannot alter a CHECK constraint; rebuild the table when an older
+// schema lacks 'attraction' in the subject list.
+function widenClaimsSubjectCheck(db: Db): void {
+  const row = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'claims'")
+    .get() as { sql: string } | undefined;
+  if (!row || row.sql.includes("'attraction'")) return;
+  db.pragma('foreign_keys = OFF');
+  db.exec(`
+    BEGIN;
+    CREATE TABLE claims_new (
+      id INTEGER PRIMARY KEY,
+      ground_id TEXT NOT NULL REFERENCES grounds(wikidata_venue),
+      subject TEXT NOT NULL CHECK (subject IN ('field','pub','attraction','shoutout')),
+      field TEXT,
+      pub_name TEXT,
+      value TEXT NOT NULL,
+      quote TEXT NOT NULL DEFAULT '',
+      source_url TEXT NOT NULL,
+      source_kind TEXT NOT NULL,
+      source_tier INTEGER,
+      document_id INTEGER REFERENCES documents(id),
+      model_confidence REAL,
+      quote_verified INTEGER,
+      checked_on TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    INSERT INTO claims_new SELECT * FROM claims;
+    DROP TABLE claims;
+    ALTER TABLE claims_new RENAME TO claims;
+    CREATE INDEX IF NOT EXISTS idx_claims_ground ON claims(ground_id, subject, field);
+    COMMIT;
+  `);
+  db.pragma('foreign_keys = ON');
 }

@@ -6,7 +6,7 @@ You are building a local research tool for Squadvoy, an app for groups of footba
 
 1. `docs/spec.md`: what to build, the pipeline, the UI, the build order. It is the source of truth; ask the owner before departing from it.
 2. `schema/ground.schema.json`: the output contract. Every file in `data/grounds/` must validate against it. `schema/example.json` is a valid example.
-3. `data/targets/ground-guides.csv`: the 219 grounds to cover. `wikidata_venue` is the key; never change it. `competitions` lets the UI filter by league. `data/targets/ground-pubs.csv` is empty: headers only.
+3. `data/targets/ground-guides.csv`: the 219 grounds to cover, with coordinates. `wikidata_venue` is the key; never change it. `competitions` lets the UI filter by league. `data/targets/ground-pubs.csv` is empty: headers only.
 4. `docs/columns.md`: what each field means, with examples of good values.
 5. `docs/squadvoy-tables.md`: where the JSON ends up in Squadvoy, for reference.
 
@@ -26,6 +26,7 @@ TypeScript on Node 22, SQLite (`better-sqlite3`) for the tool's own working data
 - **No made-up facts.** Every extracted fact carries the quote it came from, and code (not the model) checks the quote is really in the fetched text before the fact becomes a candidate.
 - **A person approves everything.** Only approved facts are exported. Never auto-approve.
 - **"avoid" pubs** need a note saying why and two independent sources, or the reviewer's own knowledge recorded as a manual source. A wrong label on a real business is the worst mistake this tool can make.
+- **Banter rules for shoutouts.** Cheeky, never cruel. Joke about results, trophies, relegations, the ground, the weather, nicknames and the rivalry itself. Never joke about stadium disasters or anyone's death (Hillsborough, Heysel, Munich, Ibrox, Bradford and the like), religion, sectarianism (this matters most for the Old Firm), race, nationality, sexuality, violence, hooliganism, or players' private lives. Don't punch down at small clubs' money troubles or fans themselves. When unsure, make it gentler. Every shoutout needs a person's approval like everything else.
 - **Secrets.** The Anthropic credential comes from `ant auth login` or `ANTHROPIC_API_KEY` in a local `.env`, which is git-ignored. Search API keys go there too. Never commit them or print them.
 - **Cost.** Show the running Claude cost of each run in the UI, and ask the owner before any run expected to cost more than 10 US dollars.
 

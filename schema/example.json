@@ -52,5 +52,73 @@
       "checked_on": "2026-12-10",
       "approved_by": "thomas"
     }
+  ],
+  "attractions": [
+    {
+      "name": "Example Park",
+      "kind": "park",
+      "lat": 51.556,
+      "lng": -0.107,
+      "distance_m": 320,
+      "walk_minutes": 4,
+      "blurb": "A 40-acre Victorian park opened in 1871, with a bandstand and a boating lake.",
+      "osm_id": "way/123456",
+      "sources": [
+        {
+          "url": "https://council.example/parks/example-park",
+          "kind": "police_or_city",
+          "quote": "Example Park opened in 1871 and covers 40 acres, including the bandstand and boating lake.",
+          "fetched": "2026-12-10"
+        }
+      ],
+      "checked_on": "2026-12-10",
+      "approved_by": "thomas"
+    },
+    {
+      "name": "Rival Road",
+      "kind": "stadium",
+      "lat": 51.561,
+      "lng": -0.112,
+      "distance_m": 950,
+      "walk_minutes": 12,
+      "blurb": "Home of Rival Town since 1904, a 28,000-seat ground.",
+      "wikidata": "Q654321",
+      "rivalry": {
+        "home_team": "Example United",
+        "rival_team": "Rival Town",
+        "derby": "Example derby",
+        "intensity": "fierce",
+        "shoutouts": [
+          {
+            "audience": "everyone",
+            "line": "Under a mile away, yet the two sets of fans swear it's a different planet.",
+            "written_by": "claude"
+          },
+          {
+            "audience": "Rival Town",
+            "line": "Twelve minutes' walk back to civilisation. Pace yourself.",
+            "written_by": "claude"
+          }
+        ],
+        "sources": [
+          {
+            "url": "https://en.wikipedia.org/wiki/Example_derby",
+            "kind": "wikipedia",
+            "quote": "The Example derby between Example United and Rival Town has been contested since 1902.",
+            "fetched": "2026-12-10"
+          }
+        ]
+      },
+      "sources": [
+        {
+          "url": "https://www.wikidata.org/wiki/Q654321",
+          "kind": "wikidata",
+          "quote": "",
+          "fetched": "2026-12-10"
+        }
+      ],
+      "checked_on": "2026-12-10",
+      "approved_by": "thomas"
+    }
   ]
 }

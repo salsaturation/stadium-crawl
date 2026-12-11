@@ -8,7 +8,7 @@ A local tool that does the heavy first pass of finding away-day facts for every 
 2. Find sources for that scope, read them, and pull out candidate facts, each with the sentence it came from.
 3. Show coverage at a glance: which grounds are complete, which have gaps, which are out of date, which have conflicting sources.
 4. Let you approve, edit or reject each candidate fact in a review screen.
-5. Export approved facts as JSON that Squadvoy's importer loads into `ground_guides` and `ground_pubs`.
+5. Export approved facts as JSON that Squadvoy's importer loads into `ground_guides`, `ground_pubs` and `ground_attractions`.
 6. Re-run later to refresh only what is stale or missing, without redoing finished work.
 
 Not in scope: publishing anything, writing to Squadvoy's database directly, or running on the production server.
@@ -107,13 +107,31 @@ Each step is a job you can run for any scope. Jobs are resumable and record what
 - **Staleness:** a field is stale when `checked_on` is more than 12 months old, or 6 months for meeting points, holdbacks and alcohol rules.
 - **Confidence** comes from source tier, agreement and age, not from the model's own score alone.
 
+### Nearby attractions and rival shoutouts
+
+Each ground gets a short list (aim for 3 to 6) of things worth seeing nearby, like the card in the Anfield example: name, distance, and one or two factual sentences. Football is tribal, so a rival's ground, or a place famous for a rival, gets a **rivalry** block with a playful shoutout as well.
+
+**Finding candidates**
+
+- **Rival grounds from the target list.** Every target ground has coordinates, so code lists the other grounds within 5 km. Some are obvious: Dens Park and Tannadice are 300 m apart, the City Ground and Meadow Lane 400 m, Alvalade and the Luz 2.3 km.
+- **Rivalries from sources.** The ground list misses rival places that aren't current league grounds: Goodison Park next to Anfield, now home to Everton Women, is the classic case. For each club, find its derbies and main rivals (Wikipedia derby articles, Wikidata, club histories), then look for the rival's current and former grounds, training grounds and famous sites near this ground.
+- **General attractions.** Wikidata items with coordinates within about 3 km that have English Wikipedia articles (the number of language sitelinks is a good proxy for "worth seeing"), plus OpenStreetMap `tourism=attraction`, `tourism=museum`, `historic=*` and large `leisure=park` features. Football sites (statues, murals, the club museum, famous former grounds) rank first.
+
+**Writing them**
+
+- **Distance** is calculated in code from coordinates (straight line, stored in metres), never written by the model. Walking time is optional and comes from a routing service, not a guess.
+- **Blurb:** one or two sentences, every fact backed by a source and checked like any other fact (the quote check applies). Specific beats generic: "Everton's home from 1892 to 2025 and a 1966 World Cup venue" rather than "a historic stadium".
+- **Rivalry facts** (that the rivalry exists, its name, how fierce it is) need a source. `intensity` is `fierce`, `strong` or `friendly`.
+- **Shoutouts** are opinion, not fact, and need no source, but they do need your approval. Claude drafts them after the facts are approved, following the banter rules in `AGENTS.md`. There is always one line for `everyone`. Optional extra lines target a club's own fans: the app shows the Everton fans' line to a group that follows Everton when they visit Anfield, and the line for everyone to anyone else. Remember who reads the guide: mostly the *away* fans, who may well support the rival being joked about, so the line for everyone teases the rivalry, not the reader.
+- Other sports work the same way: rival grounds, derbies and shoutouts are sport-neutral.
+
 ## 5. The UI
 
 A small local web app with three screens.
 
 ### Coverage grid
 
-Rows are grounds, grouped by league, with a filter by league, team and status. Columns are the guide fields plus "pubs". Each cell shows one state:
+Rows are grounds, grouped by league, with a filter by league, team and status. Columns are the guide fields plus "pubs" and "attractions". Each cell shows one state:
 
 | State | Meaning |
 | --- | --- |
@@ -127,7 +145,7 @@ Summary bars along the top: percentage complete per league and per field, so you
 
 ### Ground review
 
-One ground at a time. For each field: the candidates side by side, each with its quote, source, tier and date, and buttons to approve, edit then approve, or reject. Pubs show on a small map with their stance colour and the OSM candidates nearby, so you can tag a pub by clicking it. Keyboard shortcuts for approve and next, because this is where your time goes.
+One ground at a time. For each field: the candidates side by side, each with its quote, source, tier and date, and buttons to approve, edit then approve, or reject. Pubs show on a small map with their stance colour and the OSM candidates nearby, so you can tag a pub by clicking it. Attractions show on the same map with their distance; rivalry entries show their shoutouts with buttons to approve, edit, or ask Claude for three more options. Keyboard shortcuts for approve and next, because this is where your time goes.
 
 ### Runs
 
@@ -169,8 +187,9 @@ Only `decisions` and the exported JSON matter long term; the rest is a cache you
 3. **Fetch and extract for a single ground**, with the quote check and the review screen. Tune the prompt on 5 grounds you know well before scaling up.
 4. **Discovery with multi-language templates**, then batch runs per league.
 5. **OpenStreetMap pub matching** and the map in the review screen.
-6. **Reddit** via the official API, once its terms are confirmed.
-7. **Staleness refresh runs.**
+6. **Attractions and rival shoutouts**, starting with the rival grounds the target list already gives.
+7. **Reddit** via the official API, once its terms are confirmed.
+8. **Staleness refresh runs.**
 
 ## 10. Decisions for you
 

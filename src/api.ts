@@ -23,6 +23,7 @@ export interface GridRow {
   local_language: string | null;
   cells: Record<string, CellInfo>;
   pubs: { state: string; pending: number; approved: number };
+  attractions: { state: string; pending: number; approved: number };
 }
 
 export interface ClaimJson {
@@ -66,6 +67,7 @@ export interface GroundDetail {
     }
   >;
   pubs: { name: string; claims: ClaimJson[] }[];
+  attractions: { name: string; claims: ClaimJson[]; shoutouts: ClaimJson[] }[];
   documents: DocumentInfo[];
 }
 

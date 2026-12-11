@@ -1,5 +1,5 @@
 import type { Db } from './db';
-import { claimsForGround } from './store';
+import { allGrounds, claimsForGround } from './store';
 import { fieldState, pubsState } from './reconcile';
 import {
   BraveSearch,
@@ -15,6 +15,7 @@ import {
 import { anthropic, anthropicAuthFailed, anthropicCredentials } from './anthropic';
 import { fetchDocument, type DocumentRow } from './fetcher';
 import { extractBatch, extractDocumentSync, llmBackend, SYNC_THRESHOLD } from './extract';
+import { runAttractionsForGround } from './attractions';
 import { GUIDE_FIELDS, type GuideField } from './fields';
 
 export interface RunRow {
@@ -177,12 +178,12 @@ async function runExtract(db: Db, run: RunRow, scope: Scope): Promise<void> {
   counts.backend = backend.name;
   // Only Anthropic API keys can use the batches API; OAuth logins and other
   // backends always go sync.
-  const canBatch = () => {
+  const canBatch = async () => {
     if (backend.name !== 'anthropic' || jobs.length <= SYNC_THRESHOLD || process.env.EXTRACT_SYNC === '1') {
       return false;
     }
     try {
-      return anthropic().kind === 'apiKey';
+      return (await anthropic()).kind === 'apiKey';
     } catch {
       return false;
     }
@@ -208,7 +209,7 @@ async function runExtract(db: Db, run: RunRow, scope: Scope): Promise<void> {
     }
   };
   try {
-    if (canBatch()) {
+    if (await canBatch()) {
       const out = await extractBatch(db, jobs, () => isPaused(db, run.id));
       addCost(db, run.id, out.cost);
       if (out.error) addError(db, run.id, out.error);
@@ -223,7 +224,7 @@ async function runExtract(db: Db, run: RunRow, scope: Scope): Promise<void> {
   } catch (e) {
     // A broke API key with a claude login on the box: swap creds once and
     // retry. OAuth cannot batch, so the retry always goes sync.
-    if (backend.name === 'anthropic' && anthropicAuthFailed(e)) {
+    if (backend.name === 'anthropic' && (await anthropicAuthFailed(e))) {
       await runSync();
     } else {
       throw e;
@@ -269,6 +270,26 @@ export async function executeRun(db: Db, runId: number, search?: SearchProvider)
         case 'extract':
           await runExtract(db, run, scope);
           break;
+        case 'attractions': {
+          const counts = { candidates: 0, claims: 0, dropped_unverified: 0, errors: 0, grounds: 0 };
+          const wanted = new Set(scope.grounds);
+          const grounds = allGrounds(db).filter((g) => wanted.has(g.wikidata_venue));
+          for (const g of grounds) {
+            if (isPaused(db, run.id)) break;
+            const r = await runAttractionsForGround(db, g);
+            counts.grounds++;
+            counts.candidates += r.candidates;
+            counts.claims += r.claims;
+            counts.dropped_unverified += r.dropped_unverified;
+            for (const e of r.errors) {
+              counts.errors++;
+              addError(db, run.id, `${g.venue_name}: ${e}`);
+            }
+            addCost(db, run.id, r.cost);
+            setCounts(db, run.id, counts);
+          }
+          break;
+        }
         default:
           throw new Error(`unknown step ${run.step}`);
       }
@@ -281,7 +302,8 @@ export async function executeRun(db: Db, runId: number, search?: SearchProvider)
     // Chain the pipeline: discover -> fetch -> extract for the same scope.
     const fresh = getRun(db, runId);
     if (fresh.status === 'done') {
-      const next = run.step === 'discover' ? 'fetch' : run.step === 'fetch' ? 'extract' : null;
+      const next =
+        run.step === 'discover' ? 'fetch' : run.step === 'fetch' ? 'extract' : run.step === 'extract' ? 'attractions' : null;
       if (next) {
         const nextId = enqueue(db, next, scope);
         void executeRun(db, nextId, search);

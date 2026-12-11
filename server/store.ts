@@ -1,9 +1,11 @@
 import type { Db } from './db';
 import type { ReviewedClaim } from './reconcile';
 
+export type ClaimSubject = 'field' | 'pub' | 'attraction' | 'shoutout';
+
 export interface ClaimRow extends ReviewedClaim {
   ground_id: string;
-  subject: 'field' | 'pub';
+  subject: ClaimSubject;
   field: string | null;
   pub_name: string | null;
   quote: string;
@@ -45,6 +47,8 @@ export interface GroundRow {
   teams: string;
   competitions: string;
   local_language: string | null;
+  lat: number | null;
+  lng: number | null;
 }
 
 export function allGrounds(db: Db): GroundRow[] {

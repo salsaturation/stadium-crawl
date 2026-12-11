@@ -17,10 +17,32 @@ function ClaimCard({
   const display = claim.decided_value ?? claim.value;
   const isPub = claim.pub_name !== undefined && claim.pub_name !== null;
   const pubPayload = isPub ? safeParse(display) : null;
+  const attrPayload = pubPayload?.kind ? pubPayload : null;
+  const shoutPayload = pubPayload?.line && pubPayload?.audience ? pubPayload : null;
 
   return (
     <div className={`candidate-card ${claim.status}`}>
-      {pubPayload ? (
+      {attrPayload ? (
+        <div>
+          <strong>{attrPayload.name}</strong>{' '}
+          <span className="chip candidate">{attrPayload.kind}</span>{' '}
+          <span className="chip">{fmtDist(attrPayload.distance_m)}</span>
+          {attrPayload.rivalry && (
+            <div>
+              <span className={`chip ${attrPayload.rivalry.intensity === 'fierce' ? 'conflict' : 'candidate'}`}>
+                {attrPayload.rivalry.intensity}
+              </span>{' '}
+              {attrPayload.rivalry.home_team} vs {attrPayload.rivalry.rival_team}
+              {attrPayload.rivalry.derby ? ` (${attrPayload.rivalry.derby})` : ''}
+            </div>
+          )}
+          <div className="muted">{attrPayload.blurb}</div>
+        </div>
+      ) : shoutPayload ? (
+        <div>
+          <span className="chip">{shoutPayload.audience}</span> “{shoutPayload.line}”
+        </div>
+      ) : pubPayload ? (
         <div>
           <strong>{pubPayload.name}</strong> <span className="chip candidate">{pubPayload.stance}</span>
           <div className="muted">
@@ -86,6 +108,11 @@ function safeParse(s: string): Record<string, any> | null {
   } catch {
     return null;
   }
+}
+
+function fmtDist(m?: number): string {
+  if (m == null) return '';
+  return m < 1609 ? `${m} m` : `${(m / 1609).toFixed(1)} mi`;
 }
 
 function AddFact({ groundId, onAdded }: { groundId: string; onAdded: () => void }) {
@@ -334,6 +361,46 @@ export default function GroundReview({
                 {p.claims.map((c) => (
                   <ClaimCard key={c.id} claim={c} onDecide={decide} />
                 ))}
+              </div>
+            ))}
+          </div>
+          <div className={`panel ${selected === '__attractions' ? 'selected' : ''}`} onClick={() => setSelected('__attractions')}>
+            <h3>Attractions</h3>
+            {detail.attractions.length === 0 && (
+              <div>
+                <span className="muted">No attraction candidates yet. </span>
+                <button onClick={() => api(`/grounds/${id}/attractions`, { method: 'POST' }).then(reload)}>
+                  Find attractions
+                </button>
+              </div>
+            )}
+            {detail.attractions.map((a) => (
+              <div key={a.name} style={{ marginBottom: 10 }}>
+                {a.claims.map((c) => (
+                  <ClaimCard key={c.id} claim={c} onDecide={decide} />
+                ))}
+                {a.shoutouts.length > 0 && (
+                  <div style={{ marginLeft: 16 }}>
+                    <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Shoutouts</div>
+                    {a.shoutouts.map((s) => (
+                      <ClaimCard key={s.id} claim={s} onDecide={decide} />
+                    ))}
+                  </div>
+                )}
+                {a.claims.some(
+                  (c) => c.status === 'approved' && safeParse(c.decided_value ?? c.value)?.rivalry,
+                ) && (
+                  <button
+                    style={{ marginLeft: 16 }}
+                    onClick={() => {
+                      const approved = a.claims.find((c) => c.status === 'approved');
+                      if (!approved) return;
+                      api(`/grounds/${id}/claims/${approved.id}/more-shoutouts`, { method: 'POST' }).then(reload);
+                    }}
+                  >
+                    3 more shoutout options
+                  </button>
+                )}
               </div>
             ))}
           </div>

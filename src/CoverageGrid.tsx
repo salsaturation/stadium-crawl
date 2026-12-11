@@ -58,7 +58,9 @@ export default function CoverageGrid({ onOpen }: { onOpen: (id: string) => void 
         return false;
       if (status) {
         const hit =
-          GUIDE_FIELDS.some((f) => r.cells[f]!.state === status) || r.pubs.state === status;
+          GUIDE_FIELDS.some((f) => r.cells[f]!.state === status) ||
+          r.pubs.state === status ||
+          r.attractions.state === status;
         if (!hit) return false;
       }
       return true;
@@ -179,13 +181,14 @@ export default function CoverageGrid({ onOpen }: { onOpen: (id: string) => void 
               </th>
             ))}
             <th>Pubs</th>
+            <th title="Nearby attractions and rival shoutouts">Attractions</th>
           </tr>
         </thead>
         <tbody>
           {grouped.map(([lg, rs]) => (
             <>
               <tr className="league" key={`lg-${lg}`}>
-                <td colSpan={3 + GUIDE_FIELDS.length + 1}>{LEAGUE_LABELS[lg] ?? lg}</td>
+                <td colSpan={3 + GUIDE_FIELDS.length + 2}>{LEAGUE_LABELS[lg] ?? lg}</td>
               </tr>
               {rs.map((r) => (
                 <tr key={r.wikidata_venue} onClick={() => onOpen(r.wikidata_venue)} style={{ cursor: 'pointer' }}>
@@ -211,6 +214,14 @@ export default function CoverageGrid({ onOpen }: { onOpen: (id: string) => void 
                   <td>
                     <span className={`cell ${r.pubs.state}`} title={`${r.pubs.approved} approved, ${r.pubs.pending} pending`}>
                       {r.pubs.approved + r.pubs.pending || ''}
+                    </span>
+                  </td>
+                  <td>
+                    <span
+                      className={`cell ${r.attractions.state}`}
+                      title={`${r.attractions.approved} approved, ${r.attractions.pending} pending`}
+                    >
+                      {r.attractions.approved + r.attractions.pending || ''}
                     </span>
                   </td>
                 </tr>

@@ -69,3 +69,7 @@ CREATE TABLE ground_pubs (
 );
 CREATE UNIQUE INDEX idx_ground_pubs_venue_name ON ground_pubs(wikidata_venue, name);
 ```
+
+## Planned: ground_attractions
+
+Not created in Squadvoy yet; it will be added with the importer. One row per attraction near a ground, upserted by `wikidata_venue` + `name`: `kind`, `lat`, `lng`, `distance_m`, `walk_minutes`, `blurb`, optional `wikidata` and `osm_id`, and for rivalry entries `home_team`, `rival_team`, `derby`, `intensity` and the shoutouts (one for everyone, optional ones per club) as JSON. Sources and `checked_on` as for the other tables. The JSON shape in `schema/ground.schema.json` is the contract.

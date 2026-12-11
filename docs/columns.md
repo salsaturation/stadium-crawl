@@ -14,6 +14,7 @@ One row per ground, already filled in with the 219 grounds the app knows (the fi
 | --- | --- | --- |
 | `wikidata_venue` | Pre-filled. The ground's Wikidata id. | Q123456 |
 | `venue_name`, `city`, `teams`, `competitions` | Pre-filled, to help you find the row. Ignored by the import except `venue_name`. | |
+| `lat`, `lng` | Pre-filled. The ground's coordinates from Wikidata, used to measure distances to pubs and attractions. | 53.43083, -2.96083 |
 | `home_end` | Where the loudest home fans stand. | North stand, lower tier |
 | `away_section` | Away blocks or stand. | South-east corner, blocks 20 to 22 |
 | `away_entrance` | Away turnstiles or gates, and step-free access. | Turnstiles K, L and M (step-free at K and L) |
@@ -49,3 +50,5 @@ One row per pub. Copy `wikidata_venue` and `venue_name` from the guide sheet so 
 | `checked_on` | `YYYY-MM-DD`. | 2026-12-10 |
 
 The example values above show the format; they aren't checked facts.
+
+Nearby attractions and rival shoutouts have no sheet: they are entered and reviewed in the tool and exported in the JSON (see `docs/spec.md`, "Nearby attractions and rival shoutouts").

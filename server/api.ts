@@ -18,6 +18,7 @@ import { exportGrounds, GROUNDS_DIR } from './export';
 import { kick, pauseRun, resumeRun } from './runner';
 import { classifySource, isBlockedUrl } from './classify';
 import { normaliseUrl, toCtx } from './discover';
+import { createShoutoutClaims } from './attractions';
 
 function parseGround(g: GroundRow) {
   return {
@@ -55,10 +56,12 @@ function gridRows(db: Db) {
       cells[f] = { state: s.state, pending: s.pending, approvedValue: s.approvedValue };
     }
     const ps = pubsState(pubClaims);
+    const as = pubsState(claims.filter((c) => c.subject === 'attraction'));
     return {
       ...parseGround(g),
       cells,
       pubs: { state: ps.state, pending: ps.pending, approved: ps.approved },
+      attractions: { state: as.state, pending: as.pending, approved: as.approved },
     };
   });
 }
@@ -153,12 +156,26 @@ export function createApi(db: Db): Router {
       entry.claims.push(claimJson(c));
       pubGroups.set(key, entry);
     }
+    // Attractions grouped by name, with their shoutout candidates attached.
+    const attrGroups = new Map<string, { name: string; claims: ReturnType<typeof claimJson>[]; shoutouts: ReturnType<typeof claimJson>[] }>();
+    for (const c of claims.filter((x) => x.subject === 'attraction')) {
+      const payload = JSON.parse(c.value) as { name?: string };
+      const key = (payload.name ?? c.pub_name ?? '').trim().toLowerCase();
+      const entry = attrGroups.get(key) ?? { name: payload.name ?? c.pub_name ?? '', claims: [], shoutouts: [] };
+      entry.claims.push(claimJson(c));
+      attrGroups.set(key, entry);
+    }
+    for (const c of claims.filter((x) => x.subject === 'shoutout')) {
+      const key = (c.pub_name ?? '').trim().toLowerCase();
+      const entry = attrGroups.get(key);
+      if (entry) entry.shoutouts.push(claimJson(c));
+    }
     const documents = db
       .prepare(
         'SELECT id, url, status, http_status, source_query, fetched_at, error FROM documents WHERE ground_id = ? ORDER BY id DESC LIMIT 200',
       )
       .all(req.params.q);
-    res.json({ ground: parseGround(g), fields, pubs: [...pubGroups.values()], documents });
+    res.json({ ground: parseGround(g), fields, pubs: [...pubGroups.values()], attractions: [...attrGroups.values()], documents });
   });
 
   api.post('/grounds/:q/documents', (req, res) => {
@@ -229,7 +246,7 @@ export function createApi(db: Db): Router {
   });
 
   api.post('/claims/:id/decision', (req, res) => {
-    const claim = db.prepare('SELECT * FROM claims WHERE id = ?').get(req.params.id) as { id: number; subject: string; field: string | null } | undefined;
+    const claim = db.prepare('SELECT * FROM claims WHERE id = ?').get(req.params.id) as { id: number; subject: string; field: string | null; ground_id: string } | undefined;
     if (!claim) return res.status(404).json({ error: 'unknown claim' });
     const { action, value, reason } = req.body ?? {};
     if (action !== 'approved' && action !== 'rejected') {
@@ -252,7 +269,36 @@ export function createApi(db: Db): Router {
       reason ?? null,
       req.body?.decided_by || reviewerName(db),
     );
+    // Approved a rivalry attraction? Have Claude draft shoutouts in the
+    // background; each still needs approval like everything else.
+    if (claim.subject === 'attraction' && action === 'approved') {
+      void createShoutoutClaims(db, claim.ground_id, claim.id).catch((e) =>
+        console.warn(`shoutout drafting failed for claim ${claim.id}:`, (e as Error).message),
+      );
+    }
     res.json({ ok: true });
+  });
+
+  // "Three more options" for an attraction's shoutouts.
+  api.post('/grounds/:q/claims/:id/more-shoutouts', async (req, res) => {
+    try {
+      const r = await createShoutoutClaims(db, req.params.q, Number(req.params.id));
+      res.json(r);
+    } catch (e) {
+      res.status(500).json({ error: (e as Error).message });
+    }
+  });
+
+  // Find attractions for one ground on demand.
+  api.post('/grounds/:q/attractions', (req, res) => {
+    const g = getGround(db, req.params.q);
+    if (!g) return res.status(404).json({ error: 'unknown ground' });
+    const info = db
+      .prepare("INSERT INTO runs (scope, step, status) VALUES (?, 'attractions', 'queued')")
+      .run(JSON.stringify({ grounds: [req.params.q] }));
+    const runId = Number(info.lastInsertRowid);
+    kick(db, runId);
+    res.json({ run: runId });
   });
 
   api.post('/grounds/:q/refetch', (req, res) => {

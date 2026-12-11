@@ -151,35 +151,33 @@ export function extractionToClaims(parsed: ExtractionResult, pageText: string): 
   return { fieldClaims, pubClaims, stats };
 }
 
+/** Beta messages.create with 429 backoff and one credential swap on auth errors. */
+export async function betaCreateWithRetry(params: unknown): Promise<Anthropic.Message> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      return (await (await anthropic()).client.beta.messages.create(params as never)) as unknown as Anthropic.Message;
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      if (status === 429 && attempt < 3) {
+        const retryAfter = Number(
+          (e as { headers?: { get?: (k: string) => string | null } }).headers?.get?.('retry-after'),
+        );
+        const waitMs = Math.min(Math.max(retryAfter || 0, 15), 90) * 1000;
+        await new Promise((r) => setTimeout(r, waitMs));
+        continue;
+      }
+      if (await anthropicAuthFailed(e)) continue;
+      throw e;
+    }
+  }
+  throw new Error('extraction retries exhausted');
+}
+
 const anthropicBackend: LlmBackend = {
   name: 'anthropic',
   async call(ground, doc) {
-    const params = requestParams(ground, doc) as never;
-    // Retries cover OAuth rate limits (subscription tokens throttle hard) and
-    // a one-off credential swap when the primary auth is broke.
-    for (let attempt = 0; attempt < 4; attempt++) {
-      try {
-        const msg = (await anthropic().client.beta.messages.create(
-          params,
-        )) as unknown as Anthropic.Message;
-        return { parsed: parseExtraction(textOf(msg)), cost: usageCost(msg.usage, false) };
-      } catch (e) {
-        const status = (e as { status?: number }).status;
-        if (status === 429 && attempt < 3) {
-          const retryAfter = Number(
-            (e as { headers?: { get?: (k: string) => string | null } }).headers?.get?.(
-              'retry-after',
-            ),
-          );
-          const waitMs = Math.min(Math.max(retryAfter || 0, 15), 90) * 1000;
-          await new Promise((r) => setTimeout(r, waitMs));
-          continue;
-        }
-        if (anthropicAuthFailed(e)) continue;
-        throw e;
-      }
-    }
-    throw new Error('extraction retries exhausted');
+    const msg = await betaCreateWithRetry(requestParams(ground, doc));
+    return { parsed: parseExtraction(textOf(msg)), cost: usageCost(msg.usage, false) };
   },
 };
 
@@ -388,7 +386,7 @@ export async function extractBatch(
 ): Promise<{ stats: ClaimInsert; cost: number; error?: string }> {
   const stats: ClaimInsert = { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 };
   let cost = 0;
-  const client = anthropic().client;
+  const client = (await anthropic()).client;
   const batch = await client.beta.messages.batches.create({
     betas: ['structured-outputs-2025-11-13'],
     requests: jobs.map(({ ground, doc }) => ({

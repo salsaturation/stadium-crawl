@@ -72,6 +72,22 @@ export const FIELD_DEFS: Record<GuideField, FieldDef> = Object.fromEntries(
 export const PUB_STANCES = ['home', 'away', 'neutral', 'avoid'] as const;
 export type PubStance = (typeof PUB_STANCES)[number];
 
+export const ATTRACTION_KINDS = [
+  'landmark',
+  'museum',
+  'park',
+  'stadium',
+  'former_ground',
+  'statue_or_mural',
+  'football_site',
+  'food_and_drink',
+  'other',
+] as const;
+export type AttractionKind = (typeof ATTRACTION_KINDS)[number];
+
+export const RIVALRY_INTENSITIES = ['fierce', 'strong', 'friendly'] as const;
+export type RivalryIntensity = (typeof RIVALRY_INTENSITIES)[number];
+
 export const SOURCE_KINDS = [
   'official_club',
   'police_or_city',
@@ -80,6 +96,8 @@ export const SOURCE_KINDS = [
   'fan_blog',
   'reddit',
   'openstreetmap',
+  'wikipedia',
+  'wikidata',
   'manual',
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
@@ -94,6 +112,8 @@ export const SOURCE_TIERS: Record<SourceKind, 1 | 2 | 3> = {
   fan_blog: 2,
   reddit: 2,
   openstreetmap: 3,
+  wikipedia: 2,
+  wikidata: 2,
   manual: 1,
 };
 

@@ -75,7 +75,7 @@ export class ClaudeSearch implements SearchProvider {
   name = 'claude-web-search';
   async search(query: string): Promise<SearchResult[]> {
     const { anthropic } = await import('./anthropic');
-    const msg = await anthropic().client.messages.create({
+    const msg = await (await anthropic()).client.messages.create({
       model: SEARCH_MODEL,
       max_tokens: 1024,
       tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 1 }],

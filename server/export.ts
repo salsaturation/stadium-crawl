@@ -39,6 +39,37 @@ interface PubPayload {
   osm_id?: string;
 }
 
+interface AttractionPayload {
+  name: string;
+  kind: string;
+  lat: number;
+  lng: number;
+  distance_m: number;
+  walk_minutes?: number;
+  blurb: string;
+  wikidata?: string;
+  osm_id?: string;
+  rivalry?: {
+    home_team: string;
+    rival_team: string;
+    derby: string;
+    intensity: string;
+    quote?: string;
+    source_url?: string;
+  };
+}
+
+interface ShoutoutPayload {
+  attraction?: string;
+  audience: string;
+  line: string;
+  written_by?: string;
+}
+
+function normKey(s: string): string {
+  return s.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 export interface ExportReport {
   written: string[];
   skipped: { ground: string; reason: string }[];
@@ -194,7 +225,104 @@ export function buildGroundExport(
     pubs.push(pub);
   }
 
-  if (Object.keys(guide).length === 0 && pubs.length === 0) {
+  // Attractions: group approved claims by name; shoutout claims attach to the
+  // attraction whose name they reference. A rivalry block ships only when at
+  // least one shoutout is approved, since the schema wants >= 1 line.
+  const attrClaims = claims.filter((c) => c.subject === 'attraction');
+  const shoutoutClaims = claims.filter((c) => c.subject === 'shoutout');
+  const attractions: Record<string, unknown>[] = [];
+  const attrByName = new Map<string, ClaimRow[]>();
+  for (const c of attrClaims) {
+    let key = c.pub_name ?? '';
+    try {
+      key = (JSON.parse(c.value) as AttractionPayload).name ?? key;
+    } catch {
+      /* keep pub_name */
+    }
+    const k = normKey(key);
+    attrByName.set(k, [...(attrByName.get(k) ?? []), c]);
+  }
+  for (const group of attrByName.values()) {
+    const ok = approved(group);
+    if (ok.length === 0) continue;
+    const winner = ok[ok.length - 1]!;
+    let payload: AttractionPayload;
+    try {
+      payload = JSON.parse(effectiveValue(winner)) as AttractionPayload;
+    } catch {
+      problems.push(`${groundId} attraction ${winner.pub_name}: bad JSON payload`);
+      continue;
+    }
+    if (!payload.blurb || !payload.kind || payload.lat == null || payload.lng == null) {
+      problems.push(`${groundId} attraction ${payload.name}: missing required fields`);
+      continue;
+    }
+    const sources = dedupeSources(ok.map((c) => claimSource(db, c)));
+    if (payload.wikidata) {
+      sources.push({
+        url: `https://www.wikidata.org/wiki/${payload.wikidata}`,
+        kind: 'wikidata',
+        quote: '',
+        fetched: winner.checked_on ?? dateOnly(winner.decided_at!),
+      });
+    }
+    if (payload.osm_id) {
+      sources.push({
+        url: `https://www.openstreetmap.org/${payload.osm_id}`,
+        kind: 'openstreetmap',
+        quote: '',
+        fetched: winner.checked_on ?? dateOnly(winner.decided_at!),
+      });
+    }
+    const attraction: Record<string, unknown> = {
+      name: payload.name,
+      kind: payload.kind,
+      lat: payload.lat,
+      lng: payload.lng,
+      distance_m: payload.distance_m,
+      blurb: payload.blurb,
+      sources,
+      checked_on: winner.checked_on ?? dateOnly(winner.decided_at!),
+      approved_by: winner.decided_by!,
+    };
+    if (payload.walk_minutes != null) attraction.walk_minutes = payload.walk_minutes;
+    if (payload.wikidata) attraction.wikidata = payload.wikidata;
+    if (payload.osm_id) attraction.osm_id = payload.osm_id;
+    if (payload.rivalry) {
+      const approvedShoutouts = shoutoutClaims
+        .filter((c) => claimStatus(c) === 'approved')
+        .map((c) => ({ c, payload: safeJson<ShoutoutPayload>(effectiveValue(c)) }))
+        .filter((x) => x.payload && normKey(x.payload.attraction ?? '') === normKey(payload.name))
+        .map((x) => ({
+          audience: x.payload!.audience,
+          line: x.payload!.line,
+          written_by: x.c.decided_value ? 'person' : (x.payload!.written_by ?? 'claude'),
+        }));
+      if (approvedShoutouts.length > 0) {
+        const rivalrySources: ExportSource[] = payload.rivalry.source_url
+          ? [
+              {
+                url: payload.rivalry.source_url,
+                kind: payload.rivalry.source_url.includes('wikipedia') ? 'wikipedia' : 'wikidata',
+                quote: truncateQuote(payload.rivalry.quote ?? ''),
+                fetched: winner.checked_on ?? dateOnly(winner.decided_at!),
+              },
+            ]
+          : sources.slice(0, 1);
+        attraction.rivalry = {
+          home_team: payload.rivalry.home_team,
+          rival_team: payload.rivalry.rival_team,
+          derby: payload.rivalry.derby ?? '',
+          intensity: payload.rivalry.intensity,
+          shoutouts: approvedShoutouts,
+          sources: rivalrySources,
+        };
+      }
+    }
+    attractions.push(attraction);
+  }
+
+  if (Object.keys(guide).length === 0 && pubs.length === 0 && attractions.length === 0) {
     return { data: null, problems };
   }
   return {
@@ -205,9 +333,18 @@ export function buildGroundExport(
       exported_at: now.toISOString(),
       guide,
       pubs,
+      attractions,
     },
     problems,
   };
+}
+
+function safeJson<T>(s: string): T | null {
+  try {
+    return JSON.parse(s) as T;
+  } catch {
+    return null;
+  }
 }
 
 /** Validate one export object against the schema. Returns error strings. */

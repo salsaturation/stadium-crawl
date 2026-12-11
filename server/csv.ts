@@ -47,14 +47,16 @@ export function readCsv(file: string): Record<string, string>[] {
 export function loadTargets(db: Db, csvPath: string = GUIDES_CSV): number {
   const rows = readCsv(csvPath);
   const upsert = db.prepare(`
-    INSERT INTO grounds (wikidata_venue, venue_name, city, teams, competitions, local_language)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO grounds (wikidata_venue, venue_name, city, teams, competitions, local_language, lat, lng)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(wikidata_venue) DO UPDATE SET
       venue_name = excluded.venue_name,
       city = excluded.city,
       teams = excluded.teams,
       competitions = excluded.competitions,
-      local_language = excluded.local_language
+      local_language = excluded.local_language,
+      lat = excluded.lat,
+      lng = excluded.lng
   `);
   const tx = db.transaction((rows: Record<string, string>[]) => {
     for (const r of rows) {
@@ -73,6 +75,8 @@ export function loadTargets(db: Db, csvPath: string = GUIDES_CSV): number {
         JSON.stringify(teams),
         JSON.stringify(competitions),
         localLanguage(competitions),
+        r.lat ? Number(r.lat) : null,
+        r.lng ? Number(r.lng) : null,
       );
     }
   });
