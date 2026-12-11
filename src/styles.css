@@ -53,6 +53,7 @@ button {
   cursor: pointer;
 }
 button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+button.link { border: none; background: none; padding: 0; color: #2563eb; font-size: 12px; }
 button:disabled { opacity: 0.5; cursor: default; }
 main { padding: 16px; }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type ClaimJson, type GroundDetail, type GridRow } from './api';
 import { GUIDE_FIELDS, FIELD_DEFS, PUB_STANCES, SOURCE_KINDS, type GuideField } from '../server/fields';
+import { valuesAgree } from '../server/reconcile';
 
 function ClaimCard({
   claim,
@@ -97,6 +98,69 @@ function ClaimCard({
             Approve edited value
           </button>
         </form>
+      )}
+    </div>
+  );
+}
+
+/** Pending claims that say the same thing in different words → one card. */
+function clusterClaims(claims: ClaimJson[]): ClaimJson[][] {
+  const clusters: ClaimJson[][] = [];
+  for (const c of claims) {
+    const cl = clusters.find((g) => valuesAgree(g[0]!.value, c.value));
+    if (cl) cl.push(c);
+    else clusters.push([c]);
+  }
+  return clusters;
+}
+
+function ClaimGroup({
+  claims,
+  field,
+  onDecide,
+}: {
+  claims: ClaimJson[];
+  field?: GuideField;
+  onDecide: (id: number, action: 'approved' | 'rejected', value?: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (claims.length === 1) return <ClaimCard claim={claims[0]!} field={field} onDecide={onDecide} />;
+  const rep = claims.reduce((a, b) => ((b.model_confidence ?? 0) > (a.model_confidence ?? 0) ? b : a));
+  const pending = claims.filter((c) => c.status === 'pending');
+  const decideAll = (action: 'approved' | 'rejected') => {
+    for (const c of pending) onDecide(c.id, action);
+  };
+  return (
+    <div className={`candidate-card ${rep.status}`}>
+      <div style={{ fontWeight: 600 }}>
+        {rep.decided_value ?? rep.value}{' '}
+        <span className="chip candidate">{claims.length} candidates, same fact</span>
+      </div>
+      {rep.quote && <blockquote>{rep.quote}</blockquote>}
+      <div className="meta">
+        <span>{rep.status}</span>
+        <span>
+          {claims.length} sources: {[...new Set(claims.map((c) => `${c.source_kind} (t${c.source_tier})`))].join(', ')}
+        </span>
+        <button className="link" onClick={() => setOpen((o) => !o)}>
+          {open ? 'hide' : 'show'} all
+        </button>
+      </div>
+      {open &&
+        claims.map((c) => (
+          <div key={c.id} className="meta" style={{ marginTop: 4 }}>
+            <span>{c.value}</span>
+            <a href={c.source_url} target="_blank" rel="noreferrer">
+              {c.source_kind}
+            </a>
+            <span>{c.status}</span>
+          </div>
+        ))}
+      {pending.length > 0 && (
+        <div className="actions">
+          <button onClick={() => decideAll('approved')}>Approve all {pending.length}</button>
+          <button onClick={() => decideAll('rejected')}>Reject all</button>
+        </div>
       )}
     </div>
   );
@@ -320,7 +384,7 @@ export default function GroundReview({
       key: f as SectionKey,
       label: FIELD_DEFS[f].label,
       state: detail.fields[f]!.state,
-      pending: pendingFor(detail, f).length,
+      pending: clusterClaims(pendingFor(detail, f)).length,
     })),
     { key: '__pubs', label: 'Pubs', pending: pendingFor(detail, '__pubs').length },
     { key: '__attractions', label: 'Attractions', pending: pendingFor(detail, '__attractions').length },
@@ -375,10 +439,8 @@ export default function GroundReview({
                 <div className="panel">
                   <h3>
                     {FIELD_DEFS[f].label} <span className={`chip ${fd.state}`}>{fd.state}</span>
-                    {fd.candidates.filter((c) => c.status === 'pending').length > 0 && (
-                      <span className="muted">
-                        {fd.candidates.filter((c) => c.status === 'pending').length} pending
-                      </span>
+                    {pendingFor(detail, f).length > 0 && (
+                      <span className="muted">{clusterClaims(pendingFor(detail, f)).length} pending</span>
                     )}
                   </h3>
                   {fd.approvedValue && (
@@ -390,8 +452,8 @@ export default function GroundReview({
                       </span>
                     </div>
                   )}
-                  {fd.candidates.map((c) => (
-                    <ClaimCard key={c.id} claim={c} field={f} onDecide={decide} />
+                  {clusterClaims(fd.candidates).map((group) => (
+                    <ClaimGroup key={group[0]!.id} claims={group} field={f} onDecide={decide} />
                   ))}
                   {fd.candidates.length === 0 && <span className="muted">No candidates yet.</span>}
                 </div>
