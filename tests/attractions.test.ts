@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../server/db';
 import { buildGroundExport, validateGroundJson } from '../server/export';
-import { haversineMeters, kindFromTags, normName, nearbyTargetGrounds } from '../server/attractions';
+import { fallbackBlurb, haversineMeters, kindFromTags, normName, nearbyTargetGrounds } from '../server/attractions';
 
 describe('normName', () => {
   it('strips stadium suffixes and club words', () => {
@@ -165,5 +165,17 @@ describe('export attractions', () => {
     const a = (data!.attractions as Record<string, unknown>[])[0]!;
     expect(a.rivalry).toBeUndefined();
     expect(validateGroundJson(data)).toEqual([]);
+  });
+});
+
+describe('fallbackBlurb', () => {
+  it('says what the place is and nothing more', () => {
+    expect(fallbackBlurb({ kind: 'park' })).toBe('A public park.');
+    expect(
+      fallbackBlurb({
+        kind: 'former_ground',
+        rivalry: { homeTeam: 'Liverpool FC', rivalTeam: 'Everton', derby: 'Merseyside derby', intensity: 'fierce', quote: '', sourceUrl: '' },
+      }),
+    ).toBe('A former ground of Everton.');
   });
 });

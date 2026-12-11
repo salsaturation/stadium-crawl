@@ -167,3 +167,53 @@ describe('buildGroundExport', () => {
     expect((data as any).guide.notes.sources[0].quote).toHaveLength(240);
   });
 });
+
+describe('the exported value of a field', () => {
+  it('an official page beats a guide site approved later; a person edit beats both', () => {
+    const db = openDb(':memory:');
+    seedGround(db);
+    const official = addClaim(db, {
+      field: 'away_entrance',
+      value: 'Entrances Q and R',
+      quote: 'Away supporters normally use Entrances Q and R.',
+      source_url: 'https://www.testfc.com/away',
+      source_kind: 'fan_blog',
+    });
+    const resale = addClaim(db, {
+      field: 'away_entrance',
+      value: 'Turnstiles 7 and 8',
+      quote: 'away fans enter through turnstiles 7 and 8',
+      source_url: 'https://tickets.example/test-park',
+      source_kind: 'fan_blog',
+    });
+    decide(db, official, 'approved', { decided_at: '2026-12-10T10:00:00Z' });
+    decide(db, resale, 'approved', { decided_at: '2026-12-10T11:00:00Z' });
+    const guide = (buildGroundExport(db, 'Q1', NOW).data as any).guide;
+    expect(guide.away_entrance.value).toBe('Entrances Q and R');
+    expect(guide.away_entrance.sources[0].kind).toBe('official_club');
+
+    decide(db, resale, 'approved', { value: 'Turnstiles 7 and 8, Test Road', decided_at: '2026-12-10T12:00:00Z' });
+    expect((buildGroundExport(db, 'Q1', NOW).data as any).guide.away_entrance.value).toBe('Turnstiles 7 and 8, Test Road');
+  });
+
+  it('sources of the same page are listed once, pubs differing only by "The" are one pub', () => {
+    const db = openDb(':memory:');
+    seedGround(db);
+    for (const [name, url] of [
+      ['The Tollington Arms', 'http://www.guide.example/arsenal'],
+      ['Tollington Arms', 'https://guide.example/arsenal?utm_source=x'],
+    ]) {
+      const id = addClaim(db, {
+        subject: 'pub',
+        pub_name: name,
+        value: JSON.stringify({ name, stance: 'home' }),
+        quote: 'The Tollington Arms is home fans only.',
+        source_url: url,
+      });
+      decide(db, id, 'approved');
+    }
+    const pubs = (buildGroundExport(db, 'Q1', NOW).data as any).pubs;
+    expect(pubs).toHaveLength(1);
+    expect(pubs[0].sources).toHaveLength(1);
+  });
+});

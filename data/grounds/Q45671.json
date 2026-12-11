@@ -1,0 +1,274 @@
+{
+  "schema": 1,
+  "wikidata_venue": "Q45671",
+  "venue_name": "Anfield",
+  "exported_at": "2026-12-11T13:42:40.237Z",
+  "guide": {
+    "home_end": {
+      "value": "Kop",
+      "sources": [
+        {
+          "url": "https://ticketscanner24.de/en/venues/anfield-stadium-liverpool/",
+          "kind": "fan_blog",
+          "quote": "The Kop is behind one goal on Walton Breck Road",
+          "fetched": "2026-12-10",
+          "published": "2026-12-03"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "reviewer"
+    },
+    "away_entrance": {
+      "value": "Entrances Q and R",
+      "sources": [
+        {
+          "url": "https://tothe92.co.uk/groundguide/liverpool.html",
+          "kind": "fan_blog",
+          "quote": "Away supporters normally use Entrances Q and R, approaching Anfield Road from the direction of 97 Avenue.",
+          "fetched": "2026-12-10",
+          "published": "2026-10-02"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "reviewer"
+    },
+    "id_policy": {
+      "value": "ID may be requested, and entry refused if it cannot be provided or parents cannot be contacted",
+      "sources": [
+        {
+          "url": "https://assets.ctfassets.net/d4h4t9hbh431/2eKyyPs9CADygTlJVXwmb7/8767e49427657835b373fc805665ceef/Liverpool_Visiting_Fans_Booklet_26-27.pdf",
+          "kind": "official_club",
+          "quote": "Clarification of I.D may also be requested, and admittance refused if I.D. cannot provided or parents cannot be contacted.",
+          "fetched": "2026-12-10"
+        },
+        {
+          "url": "https://backend.liverpoolfc.com/sites/default/files/2026-01/LFC_Visiting_Fans_Booklet_be6a8654d01a9d32e6362c4ee2d2bd30.pdf?lfm_campaign=other-marketing-blocks&lfm_content=basic-page-formatted-text&lfm_medium=marketing-block-other&lfm_page=%2Finfo%2Fanfield&lfm_page_position=0&lfm_source=cms",
+          "kind": "official_club",
+          "quote": "Clarification of I.D may also be requested, and admittance refused if I.D. cannot provided or parents cannot be contacted.",
+          "fetched": "2026-12-10"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "claude-review"
+    },
+    "cashless": {
+      "value": "yes",
+      "sources": [
+        {
+          "url": "https://tothe92.co.uk/groundguide/liverpool.html",
+          "kind": "fan_blog",
+          "quote": "Yes. Anfield is a cashless stadium. Contactless or chip-and-PIN payments are required inside the stadium.",
+          "fetched": "2026-12-10",
+          "published": "2026-10-02"
+        },
+        {
+          "url": "https://assets.ctfassets.net/d4h4t9hbh431/2eKyyPs9CADygTlJVXwmb7/8767e49427657835b373fc805665ceef/Liverpool_Visiting_Fans_Booklet_26-27.pdf",
+          "kind": "official_club",
+          "quote": "The stadium is cashless. Contactless and/or chip and pin payments are required in all areas.",
+          "fetched": "2026-12-10"
+        },
+        {
+          "url": "https://www.followaway.com/guides/liverpool",
+          "kind": "fan_blog",
+          "quote": "Contactless payment is widely accepted.",
+          "fetched": "2026-12-11"
+        },
+        {
+          "url": "https://www.wales247.co.uk/matchday-at-anfield-a-practical-guide-for-travelling-fans",
+          "kind": "fan_blog",
+          "quote": "Anfield is a cashless stadium, although Chip and PIN is still required for some card transactions.",
+          "fetched": "2026-12-10"
+        },
+        {
+          "url": "https://ticketscanner24.de/en/venues/anfield-stadium-liverpool/",
+          "kind": "fan_blog",
+          "quote": "Anfield is cashless: contactless or chip and PIN everywhere.",
+          "fetched": "2026-12-10",
+          "published": "2026-12-03"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "reviewer"
+    }
+  },
+  "pubs": [
+    {
+      "name": "The Arkles",
+      "stance": "away",
+      "sources": [
+        {
+          "url": "https://www.tottenhamhotspur.com/news/983374/information-for-fans-travelling-to-anfield-on-sunday",
+          "kind": "official_club",
+          "quote": "Visiting supporters are welcome at The Arkles, which is located on the corner of Arkles Lane and Anfield Road - a short walk from the visitors' section",
+          "fetched": "2026-12-10"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "reviewer",
+      "note": "Short walk from away section, corner of Arkles Lane and Anfield Road"
+    }
+  ],
+  "attractions": [
+    {
+      "name": "Hill Dickinson Stadium",
+      "kind": "stadium",
+      "lat": 53.4250024,
+      "lng": -3.0027092,
+      "distance_m": 2849,
+      "blurb": "The home ground of Premier League club Everton, replacing Goodison Park.",
+      "sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Hill_Dickinson_Stadium",
+          "kind": "wikipedia",
+          "quote": "It is the home ground of Premier League club Everton, replacing Goodison Park",
+          "fetched": "2026-12-11"
+        },
+        {
+          "url": "https://www.wikidata.org/wiki/Q29347805",
+          "kind": "wikidata",
+          "quote": "",
+          "fetched": "2026-12-11"
+        },
+        {
+          "url": "https://www.openstreetmap.org/way/1367633428",
+          "kind": "openstreetmap",
+          "quote": "",
+          "fetched": "2026-12-11"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "claude-review",
+      "wikidata": "Q29347805",
+      "osm_id": "way/1367633428",
+      "rivalry": {
+        "home_team": "Liverpool FC",
+        "rival_team": "Everton FC",
+        "derby": "Merseyside derby",
+        "intensity": "fierce",
+        "shoutouts": [
+          {
+            "audience": "Everton FC",
+            "line": "Hill Dickinson Stadium's looking a bit closer today, isn't it? Don't worry, we'll point you back.",
+            "written_by": "claude"
+          }
+        ],
+        "sources": [
+          {
+            "url": "https://en.wikipedia.org/wiki/Liverpool%20F.C.",
+            "kind": "wikipedia",
+            "quote": "Since the mid-1980s, the rivalry has intensified both on and off the field and, since the inception of the Premier League in 1992, the Merseyside derby has had more players sent off than any other Premier League game.",
+            "fetched": "2026-12-11"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Bob Paisley & Emlyn Hughes Statue",
+      "kind": "statue_or_mural",
+      "lat": 53.4306895,
+      "lng": -2.963156,
+      "distance_m": 155,
+      "blurb": "A statue of Bob Paisley and Emlyn Hughes.",
+      "sources": [
+        {
+          "url": "https://www.openstreetmap.org/node/11262413431",
+          "kind": "openstreetmap",
+          "quote": "",
+          "fetched": "2026-12-11"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "claude-review",
+      "osm_id": "node/11262413431"
+    },
+    {
+      "name": "Shankly Gates",
+      "kind": "landmark",
+      "lat": 53.4309268,
+      "lng": -2.9591307,
+      "distance_m": 113,
+      "blurb": "Gates at Anfield named after Bill Shankly.",
+      "sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Anfield",
+          "kind": "wikipedia",
+          "quote": "",
+          "fetched": "2026-12-11"
+        },
+        {
+          "url": "https://www.openstreetmap.org/way/1473691006",
+          "kind": "openstreetmap",
+          "quote": "",
+          "fetched": "2026-12-11"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "claude-review",
+      "osm_id": "way/1473691006"
+    },
+    {
+      "name": "Stanley Park",
+      "kind": "park",
+      "lat": 53.434,
+      "lng": -2.95961,
+      "distance_m": 362,
+      "blurb": "A 110-acre Victorian park opened in 1870, with the Grade II listed Gladstone Conservatory of 1899. It lies between Anfield and Goodison Park.",
+      "sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Stanley_Park%2C_Liverpool",
+          "kind": "wikipedia",
+          "quote": "Stanley Park is a 110 acres (45 ha) park in Liverpool, England, designed by Edward Kemp, which was opened on 14 May 1870 by the Mayor of Liverpool, Joseph Hubback.",
+          "fetched": "2026-12-11"
+        },
+        {
+          "url": "https://www.wikidata.org/wiki/Q1538801",
+          "kind": "wikidata",
+          "quote": "",
+          "fetched": "2026-12-11"
+        },
+        {
+          "url": "https://www.openstreetmap.org/way/4830204",
+          "kind": "openstreetmap",
+          "quote": "",
+          "fetched": "2026-12-11"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "claude-review",
+      "wikidata": "Q1538801",
+      "osm_id": "way/4830204"
+    },
+    {
+      "name": "Goodison Park",
+      "kind": "former_ground",
+      "lat": 53.4386898,
+      "lng": -2.9664193,
+      "distance_m": 949,
+      "blurb": "Everton's home from 1892 until the move to Hill Dickinson Stadium.",
+      "sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Goodison_Park",
+          "kind": "wikipedia",
+          "quote": "Goodison Park is a football stadium in Walton, Liverpool, England, two miles (3 km) north of the city centre. It was built to serve as the home ground of Everton and opened in 1892.",
+          "fetched": "2026-12-11"
+        },
+        {
+          "url": "https://www.wikidata.org/wiki/Q968420",
+          "kind": "wikidata",
+          "quote": "",
+          "fetched": "2026-12-11"
+        },
+        {
+          "url": "https://www.openstreetmap.org/way/154716043",
+          "kind": "openstreetmap",
+          "quote": "",
+          "fetched": "2026-12-11"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "claude-review",
+      "wikidata": "Q968420",
+      "osm_id": "way/154716043"
+    }
+  ]
+}

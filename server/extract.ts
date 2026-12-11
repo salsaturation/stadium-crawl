@@ -5,6 +5,7 @@ import type { DocumentRow } from './fetcher';
 import type { GroundCtx } from './discover';
 import { classifySource } from './classify';
 import { verifyQuote } from './quotes';
+import { fieldSupportProblem, pubSupportProblem } from './support';
 import { GUIDE_FIELDS, PUB_STANCES, validateFieldValue, type GuideField } from './fields';
 
 export const EXTRACTION_MODEL = process.env.ANTHROPIC_MODEL ?? 'claude-opus-5-5';
@@ -69,6 +70,9 @@ Rules:
 - Fields: ${GUIDE_FIELDS.join(', ')}. Skip any field the page does not mention. Never guess.
 - cashless, alcohol_sold, alcohol_in_view take only their enum values. holdback_minutes is a whole number. away_meeting_lat/lng are decimal degrees.
 - Pubs: name pubs or bars the page mentions in relation to this ground, with stance away (welcomes away fans), home (home fans' pub), neutral (mixed) or avoid (an away fan should not go in, e.g. home ultras' bar). Only label "avoid" when the page clearly says so.
+- The value must say only what the quote says: keep the page's own words for places (an entrance is not a block), add no numbers, ages or limits the quote does not contain.
+- away_meeting_point is only a place the page says visiting fans meet, gather or are escorted from; a pub that is merely popular is a pub, not a meeting point.
+- A pub's quote must itself say whose pub it is (away, home, mixed, avoid). Skip notices for a single match ("for this fixture", "on Sunday"): they are not standing arrangements.
 - Facts only, in plain short English. If the page is not about this ground, return empty lists.`;
 
 interface ExtractedClaim {
@@ -95,6 +99,8 @@ export interface ClaimInsert {
   inserted: number;
   droppedUnverified: number;
   droppedInvalid: number;
+  /** Quote is on the page but does not say what the claim says. */
+  droppedUnsupported: number;
 }
 
 /**
@@ -107,7 +113,7 @@ export function extractionToClaims(parsed: ExtractionResult, pageText: string): 
   pubClaims: { name: string; stance: string; note?: string; quote: string; confidence: number }[];
   stats: ClaimInsert;
 } {
-  const stats: ClaimInsert = { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 };
+  const stats: ClaimInsert = { inserted: 0, droppedUnverified: 0, droppedInvalid: 0, droppedUnsupported: 0 };
   const fieldClaims: ReturnType<typeof extractionToClaims>['fieldClaims'] = [];
   const pubClaims: ReturnType<typeof extractionToClaims>['pubClaims'] = [];
 
@@ -126,6 +132,10 @@ export function extractionToClaims(parsed: ExtractionResult, pageText: string): 
       stats.droppedUnverified++;
       continue;
     }
+    if (fieldSupportProblem(field, v.value!, c.quote)) {
+      stats.droppedUnsupported++;
+      continue;
+    }
     fieldClaims.push({ field, value: String(v.value), quote: c.quote, confidence: c.confidence, published: c.published });
     stats.inserted++;
   }
@@ -137,6 +147,10 @@ export function extractionToClaims(parsed: ExtractionResult, pageText: string): 
     }
     if (!verifyQuote(p.quote ?? '', pageText)) {
       stats.droppedUnverified++;
+      continue;
+    }
+    if (pubSupportProblem(p.stance, p.quote)) {
+      stats.droppedUnsupported++;
       continue;
     }
     pubClaims.push({
@@ -408,7 +422,7 @@ export function llmBackend(): LlmBackend {
 }
 
 export async function extractDocumentSync(db: Db, ground: GroundCtx, doc: DocumentRow): Promise<ExtractOutcome> {
-  const empty = { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 };
+  const empty = { inserted: 0, droppedUnverified: 0, droppedInvalid: 0, droppedUnsupported: 0 };
   try {
     const r = await llmBackend().call(ground, doc);
     if (r.error) return { stats: empty, cost: r.cost, error: r.error };
@@ -429,7 +443,7 @@ export async function extractBatch(
   jobs: { ground: GroundCtx; doc: DocumentRow }[],
   shouldStop: () => boolean,
 ): Promise<{ stats: ClaimInsert; cost: number; error?: string }> {
-  const stats: ClaimInsert = { inserted: 0, droppedUnverified: 0, droppedInvalid: 0 };
+  const stats: ClaimInsert = { inserted: 0, droppedUnverified: 0, droppedInvalid: 0, droppedUnsupported: 0 };
   let cost = 0;
   const client = (await anthropic()).client;
   const batch = await client.beta.messages.batches.create({
@@ -470,6 +484,7 @@ export async function extractBatch(
       const s = storeExtraction(db, job.ground, job.doc, parsed);
       stats.inserted += s.inserted;
       stats.droppedUnverified += s.droppedUnverified;
+      stats.droppedUnsupported += s.droppedUnsupported;
       stats.droppedInvalid += s.droppedInvalid;
     } else {
       stats.droppedInvalid++;

@@ -5,6 +5,7 @@
 import type { Db } from './db';
 import type { GroundRow } from './store';
 import { normaliseText, verifyQuote } from './quotes';
+import { numbersSupported } from './support';
 import { betaCreateWithRetry, EXTRACTION_MODEL } from './extract';
 import { USER_AGENT } from './fetcher';
 import { RIVALRY_INTENSITIES, type AttractionKind, type RivalryIntensity } from './fields';
@@ -18,7 +19,7 @@ const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 const NEARBY_GROUND_M = 5000;
 const NEARBY_POI_M = 4000;
 const WIKIDATA_RADIUS_KM = 3;
-const MAX_CANDIDATES = 10;
+const MAX_CANDIDATES = 12;
 const MAX_CLUB_SEARCHES = 3;
 
 /** Strip tags, club suffixes and punctuation so name matching is forgiving. */
@@ -83,7 +84,12 @@ export interface Candidate {
   wikiTitle?: string;
   rivalry?: RivalryInfo;
   tags?: Record<string, string>;
+  /** Wikipedia language editions: how well known the place is. */
+  sitelinks?: number;
 }
+
+/** Well known enough (many Wikipedia editions) to lead the card, like Stanley Park between Anfield and Goodison. */
+const NOTABLE_SITELINKS = 15;
 
 export function kindFromTags(tags: Record<string, string>, name: string): AttractionKind {
   const n = normaliseText(name);
@@ -328,38 +334,61 @@ function entityCoord(e: WdEntity): { lat: number; lng: number } | null {
   return c?.latitude != null && c?.longitude != null ? { lat: c.latitude, lng: c.longitude } : null;
 }
 
-/** Stadium-shaped entities referenced by a club's claims (home venues etc). */
-async function rivalVenues(clubName: string): Promise<{ id: string; name: string; lat: number; lng: number; former: boolean }[]> {
-  const clubId = await wdSearch(clubName);
+/**
+ * Every ground a club has called home, current and former, from Wikidata:
+ * the club's home venues (P115, ended ones included) and every venue naming
+ * the club as an occupant (P466). The second matters: Goodison Park is
+ * Everton's only through "occupant", and Anfield was Everton's until 1892.
+ * The club is found by name among items with a sport (P641), never a town of the same name.
+ */
+export async function rivalVenues(clubName: string): Promise<{ id: string; name: string; lat: number; lng: number; former: boolean }[]> {
+  const clubId = await sportsClubId(clubName);
   if (!clubId) return [];
-  const club = await wdEntity(clubId);
-  if (!club?.claims) return [];
-  const refs: { id: string; former: boolean }[] = [];
-  for (const stmts of Object.values(club.claims)) {
-    for (const s of stmts) {
-      const v = s.mainsnak?.datavalue?.value as { id?: string } | undefined;
-      if (v?.id?.startsWith('Q')) {
-        refs.push({ id: v.id, former: Boolean(s.qualifiers?.P582?.length) });
-      }
-    }
+  // Each branch binds its own coordinates: a shared trailing pattern makes WDQS scan every coordinate and time out.
+  const sparql = `SELECT ?v ?vLabel ?coord ?end ?closed WHERE {
+  { wd:${clubId} p:P115 ?st . ?st ps:P115 ?v . ?v wdt:P625 ?coord .
+    OPTIONAL { ?st pq:P582 ?end } OPTIONAL { ?v wdt:P576 ?closed } }
+  UNION
+  { ?v p:P466 ?st . ?st ps:P466 wd:${clubId} . ?v wdt:P625 ?coord .
+    OPTIONAL { ?st pq:P582 ?end } OPTIONAL { ?v wdt:P576 ?closed } }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+}`;
+  const out = new Map<string, { id: string; name: string; lat: number; lng: number; former: boolean }>();
+  for (const b of await sparqlRows(sparql)) {
+    const m = /Point\((-?\d+\.?\d*) (-?\d+\.?\d*)\)/.exec(b.coord?.value ?? '');
+    const id = b.v?.value.split('/').pop();
+    if (!m || !id || !b.vLabel?.value || /^Q\d+$/.test(b.vLabel.value)) continue;
+    const former = Boolean(b.end?.value || b.closed?.value);
+    const prev = out.get(id);
+    // A ground the club left and came back to (an ended and an open statement) is current.
+    if (prev) prev.former = prev.former && former;
+    else out.set(id, { id, name: b.vLabel.value, lng: Number(m[1]), lat: Number(m[2]), former });
   }
-  const out: { id: string; name: string; lat: number; lng: number; former: boolean }[] = [];
-  for (const ref of [...new Map(refs.map((r) => [r.id, r])).values()].slice(0, 25)) {
-    const e = await wdEntity(ref.id);
-    if (!e) continue;
-    const label = e.labels?.en?.value ?? '';
-    const coord = entityCoord(e);
-    if (!coord) continue;
-    const typeLabels = Object.values(e.claims?.P31 ?? [])
-      .map((s) => (s.mainsnak?.datavalue?.value as { id?: string })?.id)
-      .filter(Boolean) as string[];
-    // Stadium classes: stadium Q483110, association football venue Q1049755,
-    // athletics stadium Q1333458, velodrome Q1154710, race track Q1777138.
-    const STADIUM = new Set(['Q483110', 'Q1049755', 'Q1333458', 'Q1154710', 'Q1777138', 'Q641226']);
-    if (!typeLabels.some((t) => STADIUM.has(t)) && !/stadium|ground|arena|park/i.test(label)) continue;
-    out.push({ id: ref.id, name: label, lat: coord.lat, lng: coord.lng, former: ref.former });
+  return [...out.values()];
+}
+
+async function sparqlRows(sparql: string): Promise<Record<string, { value: string }>[]> {
+  const data = (await getJson(`${WDQS_URL}?query=${encodeURIComponent(sparql)}&format=json`, {
+    headers: { Accept: 'application/sparql-results+json' },
+  })) as { results?: { bindings?: Record<string, { value: string }>[] } };
+  return data.results?.bindings ?? [];
+}
+
+/** The best search hit for a name that is a sports club (has a sport, P641): "Everton" is the club, not the district. */
+export async function sportsClubId(clubName: string): Promise<string | null> {
+  const search = clubName.replace(/["\\]/g, '');
+  const rows = await sparqlRows(`SELECT ?club ?ord WHERE {
+  SERVICE wikibase:mwapi {
+    bd:serviceParam wikibase:endpoint "www.wikidata.org"; wikibase:api "EntitySearch";
+      mwapi:search "${search}"; mwapi:language "en"; mwapi:limit "7" .
+    ?club wikibase:apiOutputItem mwapi:item .
+    ?ord wikibase:apiOrdinal true .
   }
-  return out;
+  ?club wdt:P641 ?sport .
+}`);
+  // Ordered here, not in SPARQL: WDQS applies a LIMIT to the search before the sport filter.
+  const best = rows.sort((a, b) => Number(a.ord?.value ?? 99) - Number(b.ord?.value ?? 99))[0];
+  return best?.club?.value.split('/').pop() ?? null;
 }
 
 // ---- wikidata sitelinked items ------------------------------------------
@@ -534,22 +563,21 @@ export async function writeBlurb(
     },
   };
   const solemn = /memorial|disaster|remembrance|died|death/i.test(c.name + ' ' + (sourceText ?? ''));
-  const tone = solemn
-    ? 'Brief, factual and respectful. No jokes.'
-    : c.kind === 'stadium' || c.kind === 'former_ground' || c.rivalry
-      ? 'A dry, tribal one-liner is welcome since this is a rival ground. Witty, never cruel: no disasters, religion, race, personal lives or hooliganism.'
-      : 'Punchy and factual, written for an away fan.';
+  // Banter belongs in the shoutouts, which a person approves line by line; the blurb is the plain fact.
+  const tone = solemn ? 'Brief, factual and respectful.' : 'Plain and factual, written for a visiting fan. No jokes, no opinions.';
+  if (!sourceText?.trim()) {
+    return { blurb: fallbackBlurb(c), quote: '', status: c.kind === 'former_ground' ? 'former' : 'other', cost: 0 };
+  }
   const msg = await betaCreateWithRetry({
     model: EXTRACTION_MODEL,
     max_tokens: 600,
     betas: ['structured-outputs-2025-11-13'],
-    system: `You write a "nearby attractions" card line for ${ground.venue_name}, home of ${teams.join(', ')}, for visiting fans. ${tone} UK English, plain short sentences. Facts only from the text; if there is no text, write something generic from the name and category alone and invent nothing.`,
+    system: `You write a "nearby attractions" card line for ${ground.venue_name}, home of ${teams.join(', ')}, for visiting fans. ${tone} UK English, plain short sentences. Every fact must come from the text, and "quote" must hold the sentence(s) it came from, copied exactly. Do not mention the distance (the card shows it).`,
     messages: [
       {
         role: 'user',
         content:
-          `Attraction: "${c.name}" (${c.kind}, ${(c.distanceM / 1609).toFixed(1)} mi away).\n` +
-          (sourceText ? `TEXT (only facts you may use):\n${sourceText.slice(0, 4000)}` : 'No source text available.'),
+          `Attraction: "${c.name}" (${c.kind}).\n` + `TEXT (only facts you may use):\n${sourceText.slice(0, 4000)}`,
       },
     ],
     output_config: { format: { type: 'json_schema', schema } },
@@ -565,9 +593,30 @@ export async function writeBlurb(
   } catch {
     /* fall through */
   }
-  if (quote && sourceText && !verifyQuote(quote, sourceText)) quote = '';
-  if (!blurb) blurb = `${c.name}, ${(c.distanceM / 1609).toFixed(1)} mi away.`;
+  // A blurb ships only with a verified quote that holds its numbers; otherwise the plain fallback.
+  if (!blurb || !quote || !verifyQuote(quote, sourceText) || !numbersSupported(blurb, quote)) {
+    return { blurb: fallbackBlurb(c), quote: '', status, cost: usageOf(msg) };
+  }
   return { blurb, quote, status, cost: usageOf(msg) };
+}
+
+const KIND_LINE: Record<AttractionKind, string> = {
+  landmark: 'A local landmark.',
+  museum: 'A museum.',
+  park: 'A public park.',
+  stadium: 'A sports ground.',
+  former_ground: 'A former sports ground.',
+  statue_or_mural: 'A statue or mural.',
+  football_site: 'A football site.',
+  food_and_drink: 'Food and drink.',
+  other: 'A place of interest.',
+};
+
+/** The blurb when there is no verified fact to say: what the place is, nothing more. */
+export function fallbackBlurb(c: Pick<Candidate, 'kind' | 'rivalry'>): string {
+  if (c.rivalry && c.kind === 'former_ground') return `A former ground of ${c.rivalry.rivalTeam}.`;
+  if (c.rivalry && c.kind === 'stadium') return `Home of ${c.rivalry.rivalTeam}.`;
+  return KIND_LINE[c.kind];
 }
 
 // ---- shoutouts ----------------------------------------------------------
@@ -579,6 +628,7 @@ export async function draftShoutoutLines(
   r: RivalryInfo,
   attractionName: string,
   distanceM: number,
+  former = false,
 ): Promise<{ lines: { audience: string; line: string }[]; cost: number }> {
   const schema = {
     type: 'object',
@@ -606,11 +656,11 @@ export async function draftShoutoutLines(
     model: EXTRACTION_MODEL,
     max_tokens: 900,
     betas: ['structured-outputs-2025-11-13'],
-    system: `You draft shoutout lines for a football ground guide. ${homeTeam} play at this ground; ${r.rivalTeam} is their rival (${r.derby || 'no named derby'}), and ${attractionName} is ${Math.round(distanceM)} m away. ${BANTER_RULES} Most readers are away fans who may support the rival, so "everyone" lines tease the rivalry, not the reader. Club-audience lines may tease that club's own fans a little harder.`,
+    system: `You draft shoutout lines for a football ground guide. ${homeTeam} play at this ground; ${r.rivalTeam} is their rival (${r.derby || 'no named derby'}, ${r.intensity}). ${attractionName} is ${former ? `a former ground of ${r.rivalTeam}` : `${r.rivalTeam}'s ground`}, ${Math.round(distanceM)} m away.${r.quote ? ` What the source says about the rivalry: "${r.quote}"` : ''} ${BANTER_RULES} Every line must be about this place and this rivalry specifically: it should not still make sense if you swapped in another club or ground. No generic lines ("rivalry runs deep", "passions run high", "whoever you support"). Use only facts given here; invent no scores, dates or players.`,
     messages: [
       {
         role: 'user',
-        content: `Write 5 lines: 2 for audience "everyone", 2 for "${r.rivalTeam}" fans, 1 for "${homeTeam}" fans. Each under 150 characters.`,
+        content: `Write 4 lines: 1 for audience "everyone" (a visitor who may support either side or neither), 2 for "${r.rivalTeam}" fans, 1 for "${homeTeam}" fans. Each under 150 characters.`,
       },
     ],
     output_config: { format: { type: 'json_schema', schema } },
@@ -744,7 +794,7 @@ export async function collectCandidates(
             existing.rivalry.intensity = r.intensity;
             existing.rivalry.quote = r.quote;
             existing.rivalry.sourceUrl = sec.url;
-            continue;
+            // No continue: the rival's other grounds (Goodison beside Hill Dickinson) still count.
           }
           try {
             for (const v of await rivalVenues(r.rival_club)) {
@@ -791,6 +841,7 @@ export async function collectCandidates(
           lng: w.lng,
           distanceM: haversineMeters(g.lat, g.lng, w.lat, w.lng),
           wikidata: w.id,
+          sitelinks: w.sitelinks,
         });
       }
     } catch (e) {
@@ -833,6 +884,7 @@ export async function collectCandidates(
     prev.wikidata ??= c.wikidata;
     prev.rivalry ??= c.rivalry;
     prev.tags ??= c.tags;
+    prev.sitelinks = Math.max(prev.sitelinks ?? 0, c.sitelinks ?? 0) || undefined;
     if ((c.rivalry ? 1 : 0) > (prev.rivalry ? 1 : 0) || c.distanceM < prev.distanceM) {
       prev.name = c.name;
       prev.lat = c.lat;
@@ -846,7 +898,12 @@ export async function collectCandidates(
   const list = [...byName.values()]
     .filter((c) => c.distanceM > 60 || c.rivalry)
     .sort((a, b) => {
-      const rank = (c: Candidate) => (c.rivalry ? 0 : c.kind === 'football_site' || c.kind === 'statue_or_mural' ? 1 : 2);
+      const rank = (c: Candidate) =>
+        c.rivalry
+          ? 0
+          : c.kind === 'football_site' || c.kind === 'statue_or_mural' || (c.sitelinks ?? 0) >= NOTABLE_SITELINKS
+            ? 1
+            : 2;
       return rank(a) - rank(b) || a.distanceM - b.distanceM;
     });
   // Keep a spread of kinds — otherwise statue-rich cities fill the card
@@ -1064,6 +1121,7 @@ export async function createShoutoutClaims(
     },
     payload.name,
     payload.distance_m,
+    payload.kind === 'former_ground',
   );
   const key = normName(payload.name);
   const existing = new Set(

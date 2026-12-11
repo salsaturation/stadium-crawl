@@ -1,0 +1,175 @@
+{
+  "schema": 1,
+  "wikidata_venue": "Q163995",
+  "venue_name": "Emirates Stadium",
+  "exported_at": "2026-12-11T13:42:40.237Z",
+  "guide": {
+    "away_section": {
+      "value": "South-east corner of the lower tier, roughly blocks 20 to 23, where the East Stand meets the Clock End",
+      "sources": [
+        {
+          "url": "https://awaygames.co.uk/away-day-guides/arsenal-away",
+          "kind": "fan_blog",
+          "quote": "Away fans visiting the Emirates Stadium are located in the lower tier of the South East corner",
+          "fetched": "2026-12-11"
+        },
+        {
+          "url": "https://www.burnleyfootballclub.com/media-article/supporter-information-arsenal-v-burnley-may-2026",
+          "kind": "official_club",
+          "quote": "The away turnstiles at Emirates Stadium are located in the South-east corner of the ground via Entrances K and L.",
+          "fetched": "2026-12-11"
+        },
+        {
+          "url": "https://gamedayguides.com/emirates-stadium-guide",
+          "kind": "fan_blog",
+          "quote": "The away end at Emirates Stadium is the south-east corner of the Lower Tier, running roughly blocks 20–23 where the East Stand meets the Clock End",
+          "fetched": "2026-12-11"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "claude-review"
+    },
+    "away_entrance": {
+      "value": "Entrances K and L",
+      "sources": [
+        {
+          "url": "https://www.burnleyfootballclub.com/media-article/supporter-information-arsenal-v-burnley-may-2026",
+          "kind": "official_club",
+          "quote": "The away turnstiles at Emirates Stadium are located in the South-east corner of the ground via Entrances K and L.",
+          "fetched": "2026-12-11"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "reviewer"
+    }
+  },
+  "pubs": [
+    {
+      "name": "Tollington Arms",
+      "stance": "home",
+      "sources": [
+        {
+          "url": "https://www.tothe92.co.uk/groundguide/arsenal.html",
+          "kind": "fan_blog",
+          "quote": "The Tollington Arms and Drayton Park Pub are both home fans onyl and have great atmospheres on matchdays!",
+          "fetched": "2026-12-11",
+          "published": "2026-10-02"
+        },
+        {
+          "url": "https://gamedayguides.com/emirates-stadium-guide",
+          "kind": "fan_blog",
+          "quote": "Places like the Tollington Arms are Arsenal-only, and for Category A fixtures (Spurs, Chelsea, the big European nights) some will ask to see a home match ticket before they let you in.",
+          "fetched": "2026-12-11"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "reviewer",
+      "note": "Arsenal-only on matchdays, may require home ticket for big fixtures"
+    },
+    {
+      "name": "Drayton Park Pub",
+      "stance": "home",
+      "sources": [
+        {
+          "url": "https://www.tothe92.co.uk/groundguide/arsenal.html",
+          "kind": "fan_blog",
+          "quote": "The Tollington Arms and Drayton Park Pub are both home fans onyl and have great atmospheres on matchdays!",
+          "fetched": "2026-12-11",
+          "published": "2026-10-02"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "reviewer"
+    }
+  ],
+  "attractions": [
+    {
+      "name": "Tony Adams statue",
+      "kind": "statue_or_mural",
+      "lat": 51.5562106,
+      "lng": -0.1077446,
+      "distance_m": 141,
+      "blurb": "A statue of Tony Adams.",
+      "sources": [
+        {
+          "url": "https://www.openstreetmap.org/node/2182024288",
+          "kind": "openstreetmap",
+          "quote": "",
+          "fetched": "2026-12-11"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "claude-review",
+      "osm_id": "node/2182024288"
+    },
+    {
+      "name": "Arsène Wenger Statue",
+      "kind": "statue_or_mural",
+      "lat": 51.5564601,
+      "lng": -0.1084151,
+      "distance_m": 162,
+      "blurb": "A statue of Arsène Wenger.",
+      "sources": [
+        {
+          "url": "https://www.openstreetmap.org/node/11262423012",
+          "kind": "openstreetmap",
+          "quote": "",
+          "fetched": "2026-12-11"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "claude-review",
+      "osm_id": "node/11262423012"
+    },
+    {
+      "name": "Arsenal Football Club Museum",
+      "kind": "museum",
+      "lat": 51.5565,
+      "lng": -0.108103,
+      "distance_m": 168,
+      "blurb": "A museum run by Arsenal Football Club, dedicated to the history of the club.",
+      "sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Arsenal_Football_Club_Museum",
+          "kind": "wikipedia",
+          "quote": "The Arsenal Football Club Museum is a museum in Holloway, London, run by Arsenal Football Club and dedicated to the history of the club.",
+          "fetched": "2026-12-11"
+        },
+        {
+          "url": "https://www.wikidata.org/wiki/Q4796396",
+          "kind": "wikidata",
+          "quote": "",
+          "fetched": "2026-12-11"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "claude-review",
+      "wikidata": "Q4796396"
+    },
+    {
+      "name": "Arsenal Stadium",
+      "kind": "former_ground",
+      "lat": 51.557696,
+      "lng": -0.102966,
+      "distance_m": 477,
+      "blurb": "Arsenal's home from 1913 to 2006.",
+      "sources": [
+        {
+          "url": "https://en.wikipedia.org/wiki/Arsenal_Stadium",
+          "kind": "wikipedia",
+          "quote": "the home of Arsenal Football Club between 6 September 1913 and 7 May 2006",
+          "fetched": "2026-12-11"
+        },
+        {
+          "url": "https://www.wikidata.org/wiki/Q205309",
+          "kind": "wikidata",
+          "quote": "",
+          "fetched": "2026-12-11"
+        }
+      ],
+      "checked_on": "2026-12-11",
+      "approved_by": "claude-review",
+      "wikidata": "Q205309"
+    }
+  ]
+}

@@ -202,7 +202,7 @@ async function runExtract(db: Db, run: RunRow, scope: Scope): Promise<void> {
       } else {
         counts.extracted++;
         counts.claims += out.stats.inserted;
-        counts.dropped_unverified += out.stats.droppedUnverified;
+        counts.dropped_unverified += out.stats.droppedUnverified + out.stats.droppedUnsupported;
         counts.dropped_invalid += out.stats.droppedInvalid;
       }
       setCounts(db, run.id, counts);
@@ -215,7 +215,7 @@ async function runExtract(db: Db, run: RunRow, scope: Scope): Promise<void> {
       if (out.error) addError(db, run.id, out.error);
       counts.extracted = jobs.length;
       counts.claims = out.stats.inserted;
-      counts.dropped_unverified = out.stats.droppedUnverified;
+      counts.dropped_unverified = out.stats.droppedUnverified + out.stats.droppedUnsupported;
       counts.dropped_invalid = out.stats.droppedInvalid;
       setCounts(db, run.id, counts);
     } else {

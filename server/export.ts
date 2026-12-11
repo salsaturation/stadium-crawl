@@ -6,8 +6,9 @@ import addFormats from 'ajv-formats';
 import type { Db } from './db';
 import { claimsForGround, getGround, type ClaimRow } from './store';
 import { claimStatus, dateOnly, effectiveValue, valuesAgree, type ReviewedClaim } from './reconcile';
-import { GUIDE_FIELDS, validateFieldValue, type GuideField } from './fields';
+import { GUIDE_FIELDS, SOURCE_TIERS, validateFieldValue, type GuideField, type SourceKind } from './fields';
 import { truncateQuote } from './quotes';
+import { canonicalUrl, reclassify } from './classify';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const GROUNDS_DIR = path.join(ROOT, 'data', 'grounds');
@@ -70,6 +71,18 @@ function normKey(s: string): string {
   return s.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+/** A pub's name as a key: "The Tollington Arms" and "Tollington Arms" are one pub. */
+export function pubKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[’'.,]/g, '')
+    .replace(/^\s*the\s+/, '')
+    .replace(/\s+(pub|bar|inn)$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export interface ExportReport {
   written: string[];
   skipped: { ground: string; reason: string }[];
@@ -92,10 +105,10 @@ function approved<T extends ReviewedClaim>(claims: T[]): T[] {
     .sort((a, b) => (a.decided_at ?? '').localeCompare(b.decided_at ?? '') || a.id - b.id);
 }
 
-function claimSource(db: Db, c: ClaimRow): ExportSource {
+function claimSource(db: Db, c: ClaimRow, teams: string[] = []): ExportSource {
   const src: ExportSource = {
     url: c.source_url,
-    kind: c.source_kind,
+    kind: reclassify(c.source_url, c.source_kind, teams),
     quote: truncateQuote(c.quote),
     fetched: dateOnly(c.decided_at ?? c.created_at),
   };
@@ -109,10 +122,47 @@ function claimSource(db: Db, c: ClaimRow): ExportSource {
   return src;
 }
 
-function dedupeSources(sources: ExportSource[]): ExportSource[] {
+/**
+ * The approved claim whose value a field exports. A value a person typed
+ * (an edit) is their word and wins, latest first. Otherwise the value backed
+ * by the most trusted source wins, then the one more pages agree on, then the
+ * latest decision: an official club page beats a ticket resale site even when
+ * the resale site was approved later.
+ */
+export function pickWinner<T extends ClaimRow & ReviewedClaim>(group: T[], teams: string[] = []): T {
+  const edited = group.filter((c) => c.decided_value != null && c.decided_value !== '');
+  if (edited.length) return edited[edited.length - 1]!;
+  const tierOf = (c: T) => SOURCE_TIERS[reclassify(c.source_url, c.source_kind, teams) as SourceKind] ?? 3;
+  let best = group[group.length - 1]!;
+  let bestScore: [number, number] = [9, 0];
+  for (const c of group) {
+    const agreeing = group.filter((o) => valuesAgree(effectiveValue(o), effectiveValue(c)));
+    const score: [number, number] = [Math.min(...agreeing.map(tierOf)), agreeing.length];
+    const better = score[0] < bestScore[0] || (score[0] === bestScore[0] && score[1] >= bestScore[1]);
+    if (better) {
+      best = c;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/** Adds a structured source (OSM, Wikidata) unless the same page is there already. */
+function addSource(sources: ExportSource[], source: ExportSource): void {
+  if (!sources.some((s) => canonicalUrl(s.url) === canonicalUrl(source.url))) sources.push(source);
+}
+
+/**
+ * One source per page and quote: http and https, www and tracking parameters
+ * are the same page. A quoted copy wins over a bare one of the same page.
+ */
+export function dedupeSources(sources: ExportSource[]): ExportSource[] {
+  const quoted = new Set(sources.filter((s) => s.quote.trim()).map((s) => canonicalUrl(s.url)));
   const seen = new Set<string>();
   return sources.filter((s) => {
-    const key = `${s.url}|${s.kind}|${s.quote}`;
+    const page = canonicalUrl(s.url);
+    if (!s.quote.trim() && quoted.has(page)) return false;
+    const key = `${page}|${s.quote.trim()}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -131,6 +181,7 @@ export function buildGroundExport(
   const ground = getGround(db, groundId);
   if (!ground) return { data: null, problems: [`unknown ground ${groundId}`] };
   const problems: string[] = [];
+  const teams = parseTeams(ground.teams);
   const claims = claimsForGround(db, groundId).filter((c) => claimStatus(c) === 'approved');
   const guide: Record<string, ExportField> = {};
   const pubs: Record<string, unknown>[] = [];
@@ -139,7 +190,7 @@ export function buildGroundExport(
   for (const field of GUIDE_FIELDS) {
     const group = approved(fieldClaims.filter((c) => c.field === field));
     if (group.length === 0) continue;
-    const winner = group[group.length - 1]!;
+    const winner = pickWinner(group, teams);
     const v = validateFieldValue(field as GuideField, effectiveValue(winner));
     if (!v.ok) {
       problems.push(`${groundId} ${field}: approved value failed validation (${v.error})`);
@@ -147,7 +198,7 @@ export function buildGroundExport(
     }
     // All approved claims whose value agrees with the winner are its sources.
     const sources = dedupeSources(
-      group.filter((c) => valuesAgree(effectiveValue(c), effectiveValue(winner))).map((c) => claimSource(db, c)),
+      group.filter((c) => valuesAgree(effectiveValue(c), effectiveValue(winner))).map((c) => claimSource(db, c, teams)),
     );
     if (sources.length === 0) {
       problems.push(`${groundId} ${field}: no agreeing sources`);
@@ -166,7 +217,7 @@ export function buildGroundExport(
   const pubClaims = claims.filter((c) => c.subject === 'pub');
   const byName = new Map<string, ClaimRow[]>();
   for (const c of pubClaims) {
-    const key = (JSON.parse(c.value) as PubPayload).name.trim().toLowerCase();
+    const key = pubKey((JSON.parse(c.value) as PubPayload).name);
     byName.set(key, [...(byName.get(key) ?? []), c]);
   }
   for (const group of byName.values()) {
@@ -180,11 +231,11 @@ export function buildGroundExport(
       problems.push(`${groundId} pub ${winner.pub_name}: bad JSON payload`);
       continue;
     }
-    const sources = dedupeSources(ok.map((c) => claimSource(db, c)));
+    const sources = dedupeSources(ok.map((c) => claimSource(db, c, teams)));
     if (payload.osm_id) {
       // OSM is the real source of the coordinates; it is also how a single
       // manual avoid source reaches the schema's two-source minimum.
-      sources.push({
+      addSource(sources, {
         url: `https://www.openstreetmap.org/${payload.osm_id}`,
         kind: 'openstreetmap',
         quote: '',
@@ -257,9 +308,9 @@ export function buildGroundExport(
       problems.push(`${groundId} attraction ${payload.name}: missing required fields`);
       continue;
     }
-    const sources = dedupeSources(ok.map((c) => claimSource(db, c)));
+    const sources = dedupeSources(ok.map((c) => claimSource(db, c, teams)));
     if (payload.wikidata) {
-      sources.push({
+      addSource(sources, {
         url: `https://www.wikidata.org/wiki/${payload.wikidata}`,
         kind: 'wikidata',
         quote: '',
@@ -267,7 +318,7 @@ export function buildGroundExport(
       });
     }
     if (payload.osm_id) {
-      sources.push({
+      addSource(sources, {
         url: `https://www.openstreetmap.org/${payload.osm_id}`,
         kind: 'openstreetmap',
         quote: '',
@@ -337,6 +388,19 @@ export function buildGroundExport(
     },
     problems,
   };
+}
+
+function parseTeams(teams: unknown): string[] {
+  if (Array.isArray(teams)) return teams.map(String);
+  if (typeof teams === 'string') {
+    try {
+      const parsed = JSON.parse(teams) as unknown;
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
 }
 
 function safeJson<T>(s: string): T | null {

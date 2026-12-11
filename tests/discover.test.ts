@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildQueries, normaliseUrl, type GroundCtx } from '../server/discover';
-import { classifySource, isBlockedUrl } from '../server/classify';
+import { canonicalUrl, classifySource, isBlockedUrl } from '../server/classify';
 import { GUIDE_FIELDS, type GuideField } from '../server/fields';
 
 const ground = (over: Partial<GroundCtx> = {}): GroundCtx => ({
@@ -78,5 +78,40 @@ describe('classifySource', () => {
   });
   it('defaults to fan_blog', () => {
     expect(classifySource('https://random-blog.example/post', teams).kind).toBe('fan_blog');
+  });
+});
+
+describe('classifySource: official sites of any club', () => {
+  it('reads the registrable domain, not the first label', () => {
+    expect(
+      classifySource('https://backend.liverpoolfc.com/sites/default/files/LFC_Visiting_Fans_Booklet.pdf', ['Liverpool FC']).kind,
+    ).toBe('official_club');
+  });
+  it('counts an away club from the targets list as official', () => {
+    expect(classifySource('https://www.tottenhamhotspur.com/news/983374/info', ['Liverpool FC']).kind).toBe('official_club');
+    expect(classifySource('https://www.burnleyfootballclub.com/media-article/x', ['Arsenal FC']).kind).toBe('official_club');
+  });
+  it('a club booklet on a CDN is official when its file name says so', () => {
+    const url = 'https://assets.ctfassets.net/d4h/2eK/876/Liverpool_Visiting_Fans_Booklet_26-27.pdf';
+    expect(classifySource(url, ['Liverpool FC']).kind).toBe('official_club');
+    expect(classifySource('https://assets.ctfassets.net/x/y/z/Liverpool_Menu.pdf', ['Liverpool FC']).kind).toBe('fan_blog');
+  });
+  it('a local paper or a council is not the club', () => {
+    expect(classifySource('https://www.liverpoolecho.co.uk/sport', ['Liverpool FC']).kind).toBe('fan_blog');
+    expect(classifySource('https://liverpool.gov.uk/parking', ['Liverpool FC']).kind).toBe('police_or_city');
+    expect(classifySource('https://www.mancity.com/fans', ['Liverpool FC']).kind).not.toBe('police_or_city');
+  });
+  it('a supporters trust is a supporters body', () => {
+    expect(classifySource('https://www.fulhamsupporterstrust.com/news/x', ['Liverpool FC']).kind).toBe('supporters_body');
+  });
+});
+
+describe('canonicalUrl', () => {
+  it('folds http, www, tracking and trailing slashes into one spelling', () => {
+    expect(canonicalUrl('http://www.tothe92.co.uk/groundguide/liverpool.html')).toBe(
+      canonicalUrl('https://tothe92.co.uk/groundguide/liverpool.html'),
+    );
+    expect(canonicalUrl('https://x.com/a.pdf?lfm_campaign=1&utm_source=2&id=3')).toBe('https://x.com/a.pdf?id=3');
+    expect(canonicalUrl('https://x.com/guides/')).toBe('https://x.com/guides');
   });
 });
