@@ -36,6 +36,28 @@ describe('fieldState', () => {
     expect(fieldState(cs, 'away_section', NOW).state).toBe('conflict');
   });
 
+  it('is candidate when pending claims describe the same place differently', () => {
+    const cs = [
+      claim({ id: 1, value: 'The Arkles pub, Anfield Road' }),
+      claim({ id: 2, value: 'The Arkles Pub, corner of Arkles Lane and Anfield Road' }),
+      claim({ id: 3, value: 'The World Famous Arkles' }),
+    ];
+    expect(fieldState(cs, 'away_meeting_point', NOW).state).toBe('candidate');
+  });
+
+  it('is still conflict for two different pubs', () => {
+    const cs = [
+      claim({ id: 1, value: 'The Arkles' }),
+      claim({ id: 2, value: 'The Glenbuck' }),
+    ];
+    expect(fieldState(cs, 'away_meeting_point', NOW).state).toBe('conflict');
+  });
+
+  it('is still conflict for near-but-different values', () => {
+    const cs = [claim({ id: 1, value: 'Blocks S1-S4' }), claim({ id: 2, value: 'Blocks S5-S9' })];
+    expect(fieldState(cs, 'away_section', NOW).state).toBe('conflict');
+  });
+
   it('is approved once a claim is approved, using the latest approval', () => {
     const cs = [
       claim({ id: 1, decision_action: 'approved', decided_at: '2026-12-01T10:00:00Z', decided_by: 'thomas' }),

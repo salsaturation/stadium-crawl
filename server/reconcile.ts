@@ -30,8 +30,46 @@ export function effectiveValue(c: ReviewedClaim): string {
   return c.decided_value ?? c.value;
 }
 
+// Words that carry no distinguishing meaning in short fact values: venue
+// nouns, connectors and boilerplate. What survives is the identity of the
+// fact ("The Arkles pub, Anfield Road" and "The World Famous Arkles" both
+// distil to {arkles}).
+const VALUE_STOPS = new Set(
+  (
+    'the a an and of at on in is are to for by or with near next opposite behind from ' +
+    'pub bar inn tavern hotel corner road rd street st lane ln avenue ave place square ' +
+    'world famous designated official away fans supporters fan entrance turnstile turnstiles ' +
+    'gate gates meet meeting point ground stadium area zone located short walk minute minutes min'
+  ).split(' '),
+);
+
+function distilledTokens(value: string): Set<string> {
+  const out = new Set<string>();
+  for (const t of normaliseText(value).split(/[^a-z0-9]+/)) {
+    if (t && !VALUE_STOPS.has(t)) out.add(t);
+  }
+  return out;
+}
+
+function subsetOf(a: Set<string>, b: Set<string>): boolean {
+  if (a.size === 0) return false;
+  for (const t of a) if (!b.has(t)) return false;
+  return true;
+}
+
+/**
+ * Two claim values agree when they are the same fact said differently:
+ * identical text, or distilled token sets that are equal, nested or mostly
+ * shared. Genuine disagreements ("The Arkles" vs "The Glenbuck") still differ.
+ */
 export function valuesAgree(a: string, b: string): boolean {
-  return normaliseText(a) === normaliseText(b);
+  if (normaliseText(a) === normaliseText(b)) return true;
+  const ta = distilledTokens(a);
+  const tb = distilledTokens(b);
+  if (subsetOf(ta, tb) || subsetOf(tb, ta)) return true;
+  let shared = 0;
+  for (const t of ta) if (tb.has(t)) shared++;
+  return shared > 0 && shared / (ta.size + tb.size - shared) >= 0.6;
 }
 
 export interface FieldState {
@@ -67,9 +105,18 @@ export function fieldState(claims: ReviewedClaim[], field: GuideField, now = new
   if (pending.length === 0) {
     return { state: 'missing', pending: 0, approvedValue: null, checkedOn: null, approvedBy: null };
   }
-  const distinct = new Set(pending.map((c) => normaliseText(c.value)));
+  // Group pending values into clusters that describe the same fact; a
+  // conflict is two or more clusters, not two or more phrasings.
+  const parent = pending.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+  for (let i = 0; i < pending.length; i++) {
+    for (let j = i + 1; j < pending.length; j++) {
+      if (valuesAgree(pending[i]!.value, pending[j]!.value)) parent[find(i)] = find(j);
+    }
+  }
+  const clusters = new Set(pending.map((_, i) => find(i)));
   return {
-    state: distinct.size > 1 ? 'conflict' : 'candidate',
+    state: clusters.size > 1 ? 'conflict' : 'candidate',
     pending: pending.length,
     approvedValue: null,
     checkedOn: null,

@@ -225,6 +225,10 @@ function AddUrl({ groundId, onAdded }: { groundId: string; onAdded: () => void }
   );
 }
 
+type SectionKey = GuideField | '__pubs' | '__attractions' | '__sources' | '__add';
+
+const SECTION_KEYS: SectionKey[] = [...GUIDE_FIELDS, '__pubs', '__attractions', '__sources', '__add'];
+
 export default function GroundReview({
   id,
   onBack,
@@ -236,7 +240,7 @@ export default function GroundReview({
 }) {
   const [detail, setDetail] = useState<GroundDetail | null>(null);
   const [allIds, setAllIds] = useState<string[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<SectionKey | null>(null);
   const [msg, setMsg] = useState('');
 
   const reload = useCallback(() => {
@@ -282,13 +286,25 @@ export default function GroundReview({
     [allIds, idx, onNav],
   );
 
+  const pendingFor = (d: GroundDetail, key: SectionKey): ClaimJson[] => {
+    if (key === '__pubs') return d.pubs.flatMap((p) => p.claims).filter((c) => c.status === 'pending');
+    if (key === '__attractions')
+      return d.attractions.flatMap((a) => a.claims).filter((c) => c.status === 'pending');
+    if (key === '__sources' || key === '__add') return [];
+    return d.fields[key]?.candidates.filter((c) => c.status === 'pending') ?? [];
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'TEXTAREA') return;
       if (e.key === 'n') nav(1);
       if (e.key === 'p') nav(-1);
-      if ((e.key === 'a' || e.key === 'r') && selected && detail) {
-        const cand = detail.fields[selected]?.candidates.find((c) => c.status === 'pending');
+      if ((e.key === 'j' || e.key === 'k') && detail) {
+        const i = SECTION_KEYS.indexOf(active);
+        setSelected(SECTION_KEYS[(i + (e.key === 'j' ? 1 : -1) + SECTION_KEYS.length) % SECTION_KEYS.length]!);
+      }
+      if ((e.key === 'a' || e.key === 'r') && detail) {
+        const cand = pendingFor(detail, active).find((c) => c.status === 'pending');
         if (cand) decide(cand.id, e.key === 'a' ? 'approved' : 'rejected');
       }
     };
@@ -298,6 +314,21 @@ export default function GroundReview({
 
   if (!detail) return <p>Loading...</p>;
   const g = detail.ground;
+
+  const sections: { key: SectionKey; label: string; state?: string; pending: number }[] = [
+    ...GUIDE_FIELDS.map((f) => ({
+      key: f as SectionKey,
+      label: FIELD_DEFS[f].label,
+      state: detail.fields[f]!.state,
+      pending: pendingFor(detail, f).length,
+    })),
+    { key: '__pubs', label: 'Pubs', pending: pendingFor(detail, '__pubs').length },
+    { key: '__attractions', label: 'Attractions', pending: pendingFor(detail, '__attractions').length },
+    { key: '__sources', label: `Sources (${detail.documents.length})`, pending: 0 },
+    { key: '__add', label: 'Add fact', pending: 0 },
+  ];
+  const firstPending = sections.find((s) => s.pending > 0)?.key;
+  const active = selected ?? firstPending ?? 'away_section';
 
   return (
     <div>
@@ -316,114 +347,133 @@ export default function GroundReview({
         {msg && <span className="muted">{msg}</span>}
       </div>
       <p className="muted">
-        Keys: <span className="kbd">n</span>/<span className="kbd">p</span> next/prev ground, <span className="kbd">a</span>{' '}
-        approve / <span className="kbd">r</span> reject the first pending candidate in the selected field.
+        Keys: <span className="kbd">n</span>/<span className="kbd">p</span> next/prev ground, <span className="kbd">j</span>/
+        <span className="kbd">k</span> next/prev section, <span className="kbd">a</span> approve /{' '}
+        <span className="kbd">r</span> reject the first pending candidate in the open section.
       </p>
 
-      <div className="two-col">
+      <div className="review-layout">
+        <nav className="review-nav">
+          {sections.map((s) => (
+            <button
+              key={s.key}
+              className={`nav-item ${active === s.key ? 'active' : ''}`}
+              onClick={() => setSelected(s.key)}
+            >
+              <span className="nav-label">{s.label}</span>
+              {s.state && <span className={`chip ${s.state}`}>{s.state}</span>}
+              {s.pending > 0 && <span className="pending-count">{s.pending}</span>}
+            </button>
+          ))}
+        </nav>
         <div>
-          {GUIDE_FIELDS.map((f) => {
-            const fd = detail.fields[f]!;
-            const pending = fd.candidates.filter((c) => c.status === 'pending');
-            return (
-              <div
-                key={f}
-                className={`panel ${selected === f ? 'selected' : ''}`}
-                onClick={() => setSelected(f)}
-              >
-                <h3>
-                  {FIELD_DEFS[f].label} <span className={`chip ${fd.state}`}>{fd.state}</span>
-                  {pending.length > 0 && <span className="muted">{pending.length} pending</span>}
-                </h3>
-                {fd.approvedValue && (
-                  <div className="approved-value">
-                    {fd.approvedValue}
-                    <span className="muted">
-                      {' '}
-                      checked {fd.checked_on} by {fd.approved_by}
-                    </span>
-                  </div>
-                )}
-                {fd.candidates.map((c) => (
-                  <ClaimCard key={c.id} claim={c} field={f} onDecide={decide} />
-                ))}
-                {fd.candidates.length === 0 && <span className="muted">No candidates yet.</span>}
-              </div>
-            );
-          })}
-        </div>
-        <div>
-          <div className={`panel ${selected === '__pubs' ? 'selected' : ''}`} onClick={() => setSelected('__pubs')}>
-            <h3>Pubs</h3>
-            {detail.pubs.length === 0 && <span className="muted">No pub candidates yet.</span>}
-            {detail.pubs.map((p) => (
-              <div key={p.name} style={{ marginBottom: 10 }}>
-                {p.claims.map((c) => (
-                  <ClaimCard key={c.id} claim={c} onDecide={decide} />
-                ))}
-              </div>
-            ))}
-          </div>
-          <div className={`panel ${selected === '__attractions' ? 'selected' : ''}`} onClick={() => setSelected('__attractions')}>
-            <h3>Attractions</h3>
-            {detail.attractions.length === 0 && (
-              <div>
-                <span className="muted">No attraction candidates yet. </span>
+          {GUIDE_FIELDS.includes(active as GuideField) &&
+            (() => {
+              const f = active as GuideField;
+              const fd = detail.fields[f]!;
+              return (
+                <div className="panel">
+                  <h3>
+                    {FIELD_DEFS[f].label} <span className={`chip ${fd.state}`}>{fd.state}</span>
+                    {fd.candidates.filter((c) => c.status === 'pending').length > 0 && (
+                      <span className="muted">
+                        {fd.candidates.filter((c) => c.status === 'pending').length} pending
+                      </span>
+                    )}
+                  </h3>
+                  {fd.approvedValue && (
+                    <div className="approved-value">
+                      {fd.approvedValue}
+                      <span className="muted">
+                        {' '}
+                        checked {fd.checked_on} by {fd.approved_by}
+                      </span>
+                    </div>
+                  )}
+                  {fd.candidates.map((c) => (
+                    <ClaimCard key={c.id} claim={c} field={f} onDecide={decide} />
+                  ))}
+                  {fd.candidates.length === 0 && <span className="muted">No candidates yet.</span>}
+                </div>
+              );
+            })()}
+          {active === '__pubs' && (
+            <div className="panel">
+              <h3>Pubs</h3>
+              {detail.pubs.length === 0 && <span className="muted">No pub candidates yet.</span>}
+              {detail.pubs.map((p) => (
+                <div key={p.name} style={{ marginBottom: 10 }}>
+                  {p.claims.map((c) => (
+                    <ClaimCard key={c.id} claim={c} onDecide={decide} />
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+          {active === '__attractions' && (
+            <div className="panel">
+              <h3>
+                Attractions{' '}
                 <button onClick={() => api(`/grounds/${id}/attractions`, { method: 'POST' }).then(reload)}>
                   Find attractions
                 </button>
-              </div>
-            )}
-            {detail.attractions.map((a) => (
-              <div key={a.name} style={{ marginBottom: 10 }}>
-                {a.claims.map((c) => (
-                  <ClaimCard key={c.id} claim={c} onDecide={decide} />
-                ))}
-                {a.shoutouts.length > 0 && (
-                  <div style={{ marginLeft: 16 }}>
-                    <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Shoutouts</div>
-                    {a.shoutouts.map((s) => (
-                      <ClaimCard key={s.id} claim={s} onDecide={decide} />
-                    ))}
-                  </div>
-                )}
-                {a.claims.some(
-                  (c) => c.status === 'approved' && safeParse(c.decided_value ?? c.value)?.rivalry,
-                ) && (
-                  <button
-                    style={{ marginLeft: 16 }}
-                    onClick={() => {
-                      const approved = a.claims.find((c) => c.status === 'approved');
-                      if (!approved) return;
-                      api(`/grounds/${id}/claims/${approved.id}/more-shoutouts`, { method: 'POST' }).then(reload);
-                    }}
-                  >
-                    3 more shoutout options
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-          <div className="panel">
-            <h3>Sources ({detail.documents.length})</h3>
-            {detail.documents.slice(0, 30).map((d) => (
-              <div key={d.id} className="muted" style={{ marginBottom: 4 }}>
-                <span className={`cell ${d.status === 'fetched' ? 'approved' : d.status === 'failed' || d.status === 'blocked' ? 'conflict' : 'missing'}`}>
-                  {d.status}
-                </span>{' '}
-                <a href={d.url} target="_blank" rel="noreferrer">
-                  {d.url.slice(0, 80)}
-                </a>
-                {d.error && <span className="error"> {d.error}</span>}
-                {d.source_query && <span title={d.source_query}> ?</span>}
-              </div>
-            ))}
-            <AddUrl groundId={id} onAdded={reload} />
-          </div>
-          <div className="panel">
-            <h3>Add a fact by hand</h3>
-            <AddFact groundId={id} onAdded={reload} />
-          </div>
+              </h3>
+              {detail.attractions.length === 0 && <span className="muted">No attraction candidates yet.</span>}
+              {detail.attractions.map((a) => (
+                <div key={a.name} style={{ marginBottom: 10 }}>
+                  {a.claims.map((c) => (
+                    <ClaimCard key={c.id} claim={c} onDecide={decide} />
+                  ))}
+                  {a.shoutouts.length > 0 && (
+                    <div style={{ marginLeft: 16 }}>
+                      <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>Shoutouts</div>
+                      {a.shoutouts.map((s) => (
+                        <ClaimCard key={s.id} claim={s} onDecide={decide} />
+                      ))}
+                    </div>
+                  )}
+                  {a.claims.some(
+                    (c) => c.status === 'approved' && safeParse(c.decided_value ?? c.value)?.rivalry,
+                  ) && (
+                    <button
+                      style={{ marginLeft: 16 }}
+                      onClick={() => {
+                        const approved = a.claims.find((c) => c.status === 'approved');
+                        if (!approved) return;
+                        api(`/grounds/${id}/claims/${approved.id}/more-shoutouts`, { method: 'POST' }).then(reload);
+                      }}
+                    >
+                      3 more shoutout options
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {active === '__sources' && (
+            <div className="panel">
+              <h3>Sources ({detail.documents.length})</h3>
+              {detail.documents.map((d) => (
+                <div key={d.id} className="muted" style={{ marginBottom: 4 }}>
+                  <span className={`cell ${d.status === 'fetched' ? 'approved' : d.status === 'failed' || d.status === 'blocked' ? 'conflict' : 'missing'}`}>
+                    {d.status}
+                  </span>{' '}
+                  <a href={d.url} target="_blank" rel="noreferrer">
+                    {d.url.slice(0, 80)}
+                  </a>
+                  {d.error && <span className="error"> {d.error}</span>}
+                  {d.source_query && <span title={d.source_query}> ?</span>}
+                </div>
+              ))}
+              <AddUrl groundId={id} onAdded={reload} />
+            </div>
+          )}
+          {active === '__add' && (
+            <div className="panel">
+              <h3>Add a fact by hand</h3>
+              <AddFact groundId={id} onAdded={reload} />
+            </div>
+          )}
         </div>
       </div>
     </div>
