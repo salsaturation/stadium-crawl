@@ -124,11 +124,37 @@ function ClaimGroup({
   onDecide: (id: number, action: 'approved' | 'rejected', value?: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [merged, setMerged] = useState<string | null>(null);
+  const [mergeMsg, setMergeMsg] = useState('');
+  const [busy, setBusy] = useState(false);
   if (claims.length === 1) return <ClaimCard claim={claims[0]!} field={field} onDecide={onDecide} />;
   const rep = claims.reduce((a, b) => ((b.model_confidence ?? 0) > (a.model_confidence ?? 0) ? b : a));
   const pending = claims.filter((c) => c.status === 'pending');
   const decideAll = (action: 'approved' | 'rejected') => {
     for (const c of pending) onDecide(c.id, action);
+  };
+  const suggestMerge = async () => {
+    setBusy(true);
+    setMergeMsg('');
+    try {
+      const r = await api<{ merged: string }>('/claims/merge', {
+        method: 'POST',
+        body: JSON.stringify({ ids: claims.map((c) => c.id) }),
+      });
+      if (!r.merged) setMergeMsg('The model could not merge these. Edit a candidate by hand instead.');
+      setMerged(r.merged || '');
+    } catch (e) {
+      setMergeMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const approveMerged = () => {
+    if (!rep) return;
+    // The rep claim carries the merged text; the rest approve as sources.
+    onDecide(rep.id, 'approved', merged ?? undefined);
+    for (const c of pending) if (c.id !== rep.id) onDecide(c.id, 'approved');
+    setMerged(null);
   };
   return (
     <div className={`candidate-card ${rep.status}`}>
@@ -159,8 +185,29 @@ function ClaimGroup({
       {pending.length > 0 && (
         <div className="actions">
           <button onClick={() => decideAll('approved')}>Approve all {pending.length}</button>
+          <button disabled={busy} onClick={suggestMerge}>
+            {busy ? 'Merging...' : 'Suggest merged value'}
+          </button>
           <button onClick={() => decideAll('rejected')}>Reject all</button>
         </div>
+      )}
+      {mergeMsg && <div className="error">{mergeMsg}</div>}
+      {merged !== null && (
+        <form
+          className="inline"
+          onSubmit={(e) => {
+            e.preventDefault();
+            approveMerged();
+          }}
+        >
+          <input style={{ minWidth: 320 }} value={merged} onChange={(e) => setMerged(e.target.value)} />
+          <button className="primary" type="submit">
+            Approve merged value
+          </button>
+          <button type="button" onClick={() => setMerged(null)}>
+            Discard
+          </button>
+        </form>
       )}
     </div>
   );

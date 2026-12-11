@@ -151,6 +151,51 @@ export function extractionToClaims(parsed: ExtractionResult, pageText: string): 
   return { fieldClaims, pubClaims, stats };
 }
 
+/**
+ * Merge several phrasings of the same fact into one suggested value. The
+ * result is a draft for a human to approve - it is never stored or exported
+ * on its own, because merged text has no single verbatim quote.
+ */
+export async function mergeFactValues(
+  fieldLabel: string,
+  items: { value: string; quote: string }[],
+): Promise<{ merged: string; cost: number }> {
+  const schema = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['merged'],
+    properties: {
+      merged: { type: 'string', description: 'One value combining the facts, under 240 characters' },
+    },
+  };
+  const msg = await betaCreateWithRetry({
+    model: EXTRACTION_MODEL,
+    max_tokens: 300,
+    betas: ['structured-outputs-2025-11-13'],
+    system:
+      `You merge several phrasings of the SAME fact for a ground-guide field (${fieldLabel}) into one accurate value. ` +
+      'Use only facts present in the candidates and their quotes - never add, infer or drop a qualifier. ' +
+      'Prefer the most complete phrasing; fold in extra detail only when another candidate states it. ' +
+      'UK English, plain short words, no dashes.',
+    messages: [
+      {
+        role: 'user',
+        content: items
+          .map((i, n) => `Candidate ${n + 1}: "${i.value}"\nQuote: "${i.quote || 'none'}"`)
+          .join('\n\n'),
+      },
+    ],
+    output_config: { format: { type: 'json_schema', schema } },
+  });
+  let merged = '';
+  try {
+    merged = ((JSON.parse(textOf(msg)) as { merged?: string }).merged ?? '').trim().slice(0, 240);
+  } catch {
+    /* empty draft */
+  }
+  return { merged, cost: usageCost(msg.usage, false) };
+}
+
 /** Beta messages.create with 429 backoff and one credential swap on auth errors. */
 export async function betaCreateWithRetry(params: unknown): Promise<Anthropic.Message> {
   for (let attempt = 0; attempt < 4; attempt++) {

@@ -12,13 +12,14 @@ import {
   type GroundRow,
 } from './store';
 import { fieldState, pubsState, claimStatus, type ReviewedClaim } from './reconcile';
-import { GUIDE_FIELDS, PUB_STANCES, validateFieldValue, type GuideField, type CellState } from './fields';
+import { GUIDE_FIELDS, FIELD_DEFS, PUB_STANCES, validateFieldValue, type GuideField, type CellState } from './fields';
 import { loadTargets, importCsvFacts } from './csv';
 import { exportGrounds, GROUNDS_DIR } from './export';
 import { kick, pauseRun, resumeRun } from './runner';
 import { classifySource, isBlockedUrl } from './classify';
 import { normaliseUrl, toCtx } from './discover';
 import { createShoutoutClaims } from './attractions';
+import { mergeFactValues } from './extract';
 
 function parseGround(g: GroundRow) {
   return {
@@ -280,6 +281,29 @@ export function createApi(db: Db): Router {
   });
 
   // "Three more options" for an attraction's shoutouts.
+  // Merge several same-fact claim phrasings into one suggested value. A
+  // draft only - the reviewer still approves or edits it before it counts.
+  api.post('/claims/merge', async (req, res) => {
+    const ids = req.body?.ids as number[] | undefined;
+    if (!Array.isArray(ids) || ids.length < 2) {
+      return res.status(400).json({ error: 'need at least two claim ids' });
+    }
+    const rows = db
+      .prepare(`SELECT * FROM claims WHERE id IN (${ids.map(() => '?').join(',')})`)
+      .all(...ids) as { id: number; field: string | null; value: string; quote: string | null }[];
+    if (rows.length !== ids.length) return res.status(404).json({ error: 'unknown claim' });
+    const label = rows[0]!.field ? (FIELD_DEFS[rows[0]!.field as GuideField]?.label ?? rows[0]!.field) : 'fact';
+    try {
+      const r = await mergeFactValues(
+        label,
+        rows.map((r2) => ({ value: r2.value, quote: r2.quote ?? '' })),
+      );
+      res.json(r);
+    } catch (e) {
+      res.status(500).json({ error: (e as Error).message });
+    }
+  });
+
   api.post('/grounds/:q/claims/:id/more-shoutouts', async (req, res) => {
     try {
       const r = await createShoutoutClaims(db, req.params.q, Number(req.params.id));
